@@ -1,4 +1,5 @@
 import { createClientUUID } from "@/lib/client-id";
+import { shouldEnforceCrossRealmLock } from "@/lib/cross-realm-lock";
 import { localForageStorageForScope } from "@/lib/localforage-storage";
 import { getActiveUserScope } from "@/lib/user-scope";
 import type { GenerationTaskEffectClaim, GenerationTaskEffectResult, GenerationTaskEffectStore } from "@/services/generation-task-materializer";
@@ -53,7 +54,7 @@ function effectStorage(scope: string): EffectStorage {
 function effectLock(requireCrossRealmLock: boolean): AsyncLock {
     const locks = typeof window !== "undefined" && typeof navigator !== "undefined" ? navigator.locks : undefined;
     if (locks) return locks;
-    if (requireCrossRealmLock && typeof window !== "undefined" && typeof document !== "undefined") {
+    if (shouldEnforceCrossRealmLock(requireCrossRealmLock)) {
         throw new Error("当前浏览器不支持跨页面生成副作用互斥");
     }
     return {

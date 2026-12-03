@@ -23,7 +23,79 @@ func cloudAgentHandleModelList(repo *repository.Repository, userID string, state
 	if err != nil {
 		return nil, err
 	}
-	return service.cloudAgentModelList(userID, intent)
+	result, err := service.cloudAgentModelList(userID, intent)
+	if err != nil {
+		return nil, err
+	}
+	cloudAgentLoadModelDisplayNames(repo, state)
+	catalog, _ := result.(map[string]any)
+	for _, entry := range creationMaps(catalog["models"]) {
+		selection, _ := entry["selection"].(map[string]any)
+		key, channelID := stringValue(selection["channelModelKey"]), stringValue(selection["channelId"])
+		name := firstNonEmpty(stringValue(entry["displayName"]), stringValue(entry["name"]))
+		if key == "" || channelID == "" || name == "" {
+			continue
+		}
+		if name == key {
+			name = "所选模型"
+		}
+		state.ModelDisplayNames[key] = name
+		if item, lookupErr := repo.ChannelModelByKeyIncludingDisabled(channelID, key); lookupErr == nil {
+			if name == item.ProviderModelKey {
+				name = firstNonEmpty(item.DisplayName, "所选模型")
+				if name == item.ModelKey || name == item.ProviderModelKey {
+					name = "所选模型"
+				}
+				state.ModelDisplayNames[key] = name
+			}
+			if item.ProviderModelKey != "" && item.ProviderModelKey != name {
+				state.ModelDisplayNames[item.ProviderModelKey] = name
+			}
+			for _, tier := range item.PriceTiers {
+				if tier.ProviderModelKey != "" && tier.ProviderModelKey != name {
+					state.ModelDisplayNames[tier.ProviderModelKey] = name
+				}
+			}
+		}
+	}
+	return result, nil
+}
+
+func cloudAgentLoadModelDisplayNames(repo *repository.Repository, state *cloudAgentRuntime) {
+	if state.ModelDisplayNames == nil {
+		state.ModelDisplayNames = map[string]string{}
+	}
+	// Keep the private identifiers in the runtime checkpoint, not in the
+	// model catalog's user-facing labels. Include filtered-out models so a
+	// model mentioned from conversation history is also rendered safely.
+	channels, channelsErr := repo.SystemChannels(true)
+	if channelsErr == nil {
+		for _, channel := range channels {
+			models, modelsErr := repo.ChannelModels(channel.ID, true)
+			if modelsErr != nil {
+				continue
+			}
+			for _, item := range models {
+				name := firstNonEmpty(item.ChannelLabel, item.DisplayName)
+				if name == "" || name == item.ModelKey || name == item.ProviderModelKey {
+					name = firstNonEmpty(item.DisplayName, "所选模型")
+				}
+				if name == item.ModelKey || name == item.ProviderModelKey {
+					name = "所选模型"
+				}
+				for _, key := range []string{item.ModelKey, item.ProviderModelKey} {
+					if key != "" && key != name {
+						state.ModelDisplayNames[key] = name
+					}
+				}
+				for _, tier := range item.PriceTiers {
+					if tier.ProviderModelKey != "" && tier.ProviderModelKey != name {
+						state.ModelDisplayNames[tier.ProviderModelKey] = name
+					}
+				}
+			}
+		}
+	}
 }
 
 func cloudAgentHandleAgentProfileRead(repo *repository.Repository, userID string, state *cloudAgentRuntime, call cloudAgentCall, services ...*Service) (any, error) {

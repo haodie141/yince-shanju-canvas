@@ -469,6 +469,50 @@ func TestDramaEffectiveResolutionFallsBackToModelDefault(t *testing.T) {
 	}
 }
 
+func TestDramaVideoScreenRecognizesConfiguredResolutionLabels(t *testing.T) {
+	video := &VideoCapabilityConfig{Resolutions: []string{"480p横", "480p竖", "480p方形", "768p横", "768p竖", "768p方形"}, DefaultResolution: "768p横"}
+	profile := dramaVideoProfile{video: video}
+	for ratio, want := range map[string]string{"16:9": "768p横", "9:16": "768p竖", "1:1": "768p方形"} {
+		if screen := profile.screen(ratio, "768p"); screen.Issue != "" || screen.Size != "" || screen.Resolution != want {
+			t.Fatalf("%s: %+v", ratio, screen)
+		}
+	}
+	if got := profile.effectiveResolution("480p"); got != "480p" {
+		t.Fatalf("resolution tier not retained: %q", got)
+	}
+	if values, fallback := dramaVideoResolutionsFor(video); !slices.Equal(values, []string{"480p", "768p"}) || fallback != "768p" {
+		t.Fatalf("resolution tiers = %v, default = %s", values, fallback)
+	}
+	video.Resolutions = []string{"768p横"}
+	if screen := profile.screen("9:16", ""); screen.Issue == "" {
+		t.Fatal("landscape-only model must reject portrait")
+	}
+	video.Ratios = []string{"16:9"}
+	video.Resolutions = []string{"768p竖"}
+	if screen := profile.screen("9:16", ""); screen.Issue == "" {
+		t.Fatal("explicit ratio constraints must take precedence")
+	}
+}
+
+func TestDramaSegmentVideoUsesConfiguredResolutionLabels(t *testing.T) {
+	svc, fake := newDramaTestService(t)
+	video := dramaVideoFixture()
+	video.Ratios, video.DefaultRatio = nil, ""
+	video.Resolutions, video.DefaultResolution = []string{"768p横", "768p竖"}, "768p横"
+	video.FixedScreenSpec = nil
+	setDramaVideoCapability(t, svc, fake, video)
+	project := createTestDrama(t, svc, DramaReviewAuto).Project.ID
+	runDramaTicks(t, svc, project, 24)
+	requests := dramaVideoRequests(fake)
+	if len(requests) == 0 { t.Fatal("expected video requests") }
+	for _, req := range requests {
+		config := req.Input["config"].(map[string]any)
+		if config["vquality"] != "768p竖" || config["size"] != nil {
+			t.Fatalf("portrait work must submit the portrait resolution: %+v", config)
+		}
+	}
+}
+
 func TestDramaVideoDefaultSelectionIgnoresResolution(t *testing.T) {
 	settings := DramaSettings{Settings: production.Settings{AspectRatio: "9:16"}, VideoResolution: "768p"}
 	option := DramaModelOption{Capability: "video", VideoRatios: []string{"9:16"}, TailFrameChain: true, VideoResolutions: []string{"720p"}}

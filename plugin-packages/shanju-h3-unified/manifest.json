@@ -1,0 +1,608 @@
+{
+  "apiVersion": "yingce.plugin/v1",
+  "id": "shanju-h3-unified",
+  "name": "影作统一视频接口",
+  "version": "1.0.0",
+  "author": "影策",
+  "description": "影作海外版及影视 B 版视频生成。",
+  "enabled": true,
+  "runtime": {},
+  "permissions": [
+    "generation.run",
+    "media.read"
+  ],
+  "configuration": {
+    "fields": [
+      {
+        "name": "apiKey",
+        "type": "secret",
+        "label": "API Key",
+        "required": true
+      }
+    ]
+  },
+  "contributes": {
+    "providers": [
+      {
+        "id": "shanju-h3-unified",
+        "label": "影作统一视频接口",
+        "capabilities": [
+          "video"
+        ],
+        "scopes": [
+          "admin.system-channel",
+          "user.custom-channel",
+          "canvas",
+          "creation"
+        ],
+        "baseUrl": "https://api.shanju.media",
+        "auth": {
+          "type": "bearer",
+          "field": "apiKey"
+        },
+        "parameters": [
+          {
+            "name": "model",
+            "type": "string",
+            "required": true,
+            "mapping": "model"
+          },
+          {
+            "name": "prompt",
+            "type": "string",
+            "mapping": "prompt"
+          },
+          {
+            "name": "duration",
+            "type": "integer",
+            "mapping": "duration"
+          },
+          {
+            "name": "resolution",
+            "type": "string",
+            "mapping": "width/height"
+          },
+          {
+            "name": "images",
+            "type": "media[]",
+            "mapping": "reference_images/first_image/last_image"
+          },
+          {
+            "name": "audios",
+            "type": "media[]",
+            "mapping": "reference_audio"
+          }
+        ],
+        "validations": [
+          {
+            "assert": {
+              "$lte": [
+                {
+                  "$len": {
+                    "$ref": "request.images"
+                  }
+                },
+                9
+              ]
+            },
+            "message": "最多支持九张图片。"
+          },
+          {
+            "assert": {
+              "$lte": [
+                {
+                  "$len": {
+                    "$ref": "request.audios"
+                  }
+                },
+                3
+              ]
+            },
+            "message": "最多支持三段参考音频。"
+          },
+          {
+            "assert": {
+              "$or": [
+                {
+                  "$ne": [
+                    {
+                      "$ref": "request.model"
+                    },
+                    "video-cinema-b"
+                  ]
+                },
+                {
+                  "$and": [
+                    {
+                      "$eq": [
+                        {
+                          "$ref": "request.duration"
+                        },
+                        15
+                      ]
+                    },
+                    {
+                      "$eq": [
+                        {
+                          "$ref": "request.resolution"
+                        },
+                        "768p横"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "message": "影视 B 版仅支持 15 秒、768p 横屏。"
+          },
+          {
+            "assert": {
+              "$not": {
+                "$and": [
+                  {
+                    "$gt": [
+                      {
+                        "$len": {
+                          "$filter": {
+                            "from": {
+                              "$ref": "request.images"
+                            },
+                            "as": "m",
+                            "where": {
+                              "$and": [
+                                {
+                                  "$ne": [
+                                    {
+                                      "$ref": "m.role"
+                                    },
+                                    "first_frame"
+                                  ]
+                                },
+                                {
+                                  "$ne": [
+                                    {
+                                      "$ref": "m.role"
+                                    },
+                                    "last_frame"
+                                  ]
+                                }
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      0
+                    ]
+                  },
+                  {
+                    "$gt": [
+                      {
+                        "$len": {
+                          "$filter": {
+                            "from": {
+                              "$ref": "request.images"
+                            },
+                            "as": "m",
+                            "where": {
+                              "$in": [
+                                {
+                                  "$ref": "m.role"
+                                },
+                                [
+                                  "first_frame",
+                                  "last_frame"
+                                ]
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      0
+                    ]
+                  }
+                ]
+              }
+            },
+            "message": "参考图不能和首尾帧同时使用。"
+          }
+        ],
+        "create": {
+          "method": "POST",
+          "path": "/v1/video/generations",
+          "contentType": "application/json",
+          "headers": {
+            "Idempotency-Key": {
+              "$ref": "request.extra.idempotencyKey"
+            }
+          },
+          "body": {
+            "model": {
+              "$ref": "request.model"
+            },
+            "prompt": {
+              "$ref": "request.prompt"
+            },
+            "duration": {
+              "$ref": "request.duration"
+            },
+            "width": {
+              "$if": {
+                "condition": {
+                  "$eq": [
+                    {
+                      "$ref": "request.resolution"
+                    },
+                    "768p横"
+                  ]
+                },
+                "then": 1344,
+                "else": {
+                  "$if": {
+                    "condition": {
+                      "$eq": [
+                        {
+                          "$ref": "request.resolution"
+                        },
+                        "768p竖"
+                      ]
+                    },
+                    "then": 768,
+                    "else": {
+                      "$if": {
+                        "condition": {
+                          "$eq": [
+                            {
+                              "$ref": "request.resolution"
+                            },
+                            "768p方形"
+                          ]
+                        },
+                        "then": 768,
+                        "else": {
+                          "$if": {
+                            "condition": {
+                              "$eq": [
+                                {
+                                  "$ref": "request.resolution"
+                                },
+                                "480p横"
+                              ]
+                            },
+                            "then": 864,
+                            "else": {
+                              "$if": {
+                                "condition": {
+                                  "$eq": [
+                                    {
+                                      "$ref": "request.resolution"
+                                    },
+                                    "480p竖"
+                                  ]
+                                },
+                                "then": 480,
+                                "else": 480
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "height": {
+              "$if": {
+                "condition": {
+                  "$eq": [
+                    {
+                      "$ref": "request.resolution"
+                    },
+                    "768p横"
+                  ]
+                },
+                "then": 768,
+                "else": {
+                  "$if": {
+                    "condition": {
+                      "$eq": [
+                        {
+                          "$ref": "request.resolution"
+                        },
+                        "768p竖"
+                      ]
+                    },
+                    "then": 1344,
+                    "else": {
+                      "$if": {
+                        "condition": {
+                          "$eq": [
+                            {
+                              "$ref": "request.resolution"
+                            },
+                            "768p方形"
+                          ]
+                        },
+                        "then": 768,
+                        "else": {
+                          "$if": {
+                            "condition": {
+                              "$eq": [
+                                {
+                                  "$ref": "request.resolution"
+                                },
+                                "480p横"
+                              ]
+                            },
+                            "then": 480,
+                            "else": {
+                              "$if": {
+                                "condition": {
+                                  "$eq": [
+                                    {
+                                      "$ref": "request.resolution"
+                                    },
+                                    "480p竖"
+                                  ]
+                                },
+                                "then": 864,
+                                "else": 480
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "reference_images": {
+              "$omitEmpty": {
+                "$map": {
+                  "from": {
+                    "$sortByOrder": {
+                      "$filter": {
+                        "from": {
+                          "$ref": "request.images"
+                        },
+                        "as": "m",
+                        "where": {
+                          "$and": [
+                            {
+                              "$ne": [
+                                {
+                                  "$ref": "m.role"
+                                },
+                                "first_frame"
+                              ]
+                            },
+                            {
+                              "$ne": [
+                                {
+                                  "$ref": "m.role"
+                                },
+                                "last_frame"
+                              ]
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  },
+                  "as": "m",
+                  "in": {
+                    "$ref": "m.value"
+                  }
+                }
+              }
+            },
+            "first_image": {
+              "$omitEmpty": {
+                "$if": {
+                  "condition": {
+                    "$eq": [
+                      {
+                        "$ref": "request.model"
+                      },
+                      "video-cinema-b"
+                    ]
+                  },
+                  "then": {
+                    "$first": {
+                      "$map": {
+                        "from": {
+                          "$filter": {
+                            "from": {
+                              "$ref": "request.images"
+                            },
+                            "as": "m",
+                            "where": {
+                              "$eq": [
+                                {
+                                  "$ref": "m.role"
+                                },
+                                "first_frame"
+                              ]
+                            }
+                          }
+                        },
+                        "as": "m",
+                        "in": {
+                          "$ref": "m.value"
+                        }
+                      }
+                    }
+                  },
+                  "else": null
+                }
+              }
+            },
+            "image": {
+              "$omitEmpty": {
+                "$if": {
+                  "condition": {
+                    "$ne": [
+                      {
+                        "$ref": "request.model"
+                      },
+                      "video-cinema-b"
+                    ]
+                  },
+                  "then": {
+                    "$first": {
+                      "$map": {
+                        "from": {
+                          "$filter": {
+                            "from": {
+                              "$ref": "request.images"
+                            },
+                            "as": "m",
+                            "where": {
+                              "$eq": [
+                                {
+                                  "$ref": "m.role"
+                                },
+                                "first_frame"
+                              ]
+                            }
+                          }
+                        },
+                        "as": "m",
+                        "in": {
+                          "$ref": "m.value"
+                        }
+                      }
+                    }
+                  },
+                  "else": null
+                }
+              }
+            },
+            "last_image": {
+              "$omitEmpty": {
+                "$first": {
+                  "$map": {
+                    "from": {
+                      "$filter": {
+                        "from": {
+                          "$ref": "request.images"
+                        },
+                        "as": "m",
+                        "where": {
+                          "$eq": [
+                            {
+                              "$ref": "m.role"
+                            },
+                            "last_frame"
+                          ]
+                        }
+                      }
+                    },
+                    "as": "m",
+                    "in": {
+                      "$ref": "m.value"
+                    }
+                  }
+                }
+              }
+            },
+            "reference_audio": {
+              "$omitEmpty": {
+                "$map": {
+                  "from": {
+                    "$sortByOrder": {
+                      "$ref": "request.audios"
+                    }
+                  },
+                  "as": "m",
+                  "in": {
+                    "$ref": "m.value"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "poll": {
+          "method": "GET",
+          "path": "/v1/video/generations/{{taskId}}"
+        },
+        "response": {
+          "taskId": {
+            "$coalesce": [
+              {
+                "$ref": "response.id"
+              },
+              {
+                "$ref": "response.task_id"
+              },
+              {
+                "$ref": "response.data.id"
+              },
+              {
+                "$ref": "taskId"
+              }
+            ]
+          },
+          "status": {
+            "$coalesce": [
+              {
+                "$ref": "response.status"
+              },
+              {
+                "$ref": "response.data.status"
+              },
+              "pending"
+            ]
+          },
+          "message": {
+            "$coalesce": [
+              {
+                "$ref": "response.error.message"
+              },
+              {
+                "$ref": "response.message"
+              },
+              {
+                "$ref": "response.detail"
+              }
+            ]
+          },
+          "videos": {
+            "$coalesce": [
+              {
+                "$map": {
+                  "from": {
+                    "$ref": "response.data"
+                  },
+                  "as": "item",
+                  "in": {
+                    "$coalesce": [
+                      {
+                        "$ref": "item.url"
+                      },
+                      {
+                        "$ref": "item.video_url"
+                      }
+                    ]
+                  }
+                }
+              },
+              {
+                "$ref": "response.video_url"
+              },
+              {
+                "$ref": "response.url"
+              }
+            ]
+          },
+          "errorPaths": [
+            "error.code"
+          ],
+          "resultEphemeral": true
+        }
+      }
+    ]
+  }
+}

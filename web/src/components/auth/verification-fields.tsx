@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { App, Button, Input } from "antd";
 import { useTranslation } from "react-i18next";
+import { ApiError } from "@/services/api/request";
 import { startVerification, type VerificationDraft, type VerificationMethod, type VerificationPurpose } from "@/services/api/verification";
 
 // 字段不显示可见标签：占位文案说明填写内容，aria-label 提供无障碍名称。
@@ -12,6 +13,8 @@ export function VerificationFields({
     onChange,
     disabled = false,
     password,
+    username,
+    sendBlockedReason,
 }: {
     purpose: VerificationPurpose;
     method: VerificationMethod;
@@ -19,6 +22,10 @@ export function VerificationFields({
     onChange: (value: VerificationDraft) => void;
     disabled?: boolean;
     password?: string;
+    /** 注册场景传当前用户名：后端在发码前先检查重名，避免重名被手机号/邮箱占用提示掩盖。 */
+    username?: string;
+    /** 非空时拦截发送验证码并提示原因，例如注册页尚未勾选服务协议。 */
+    sendBlockedReason?: string;
 }) {
     const { message } = App.useApp();
     const { t } = useTranslation();
@@ -34,6 +41,10 @@ export function VerificationFields({
     }, [remaining]);
     const changeTarget = (key: "email" | "phone", target: string) => onChange({ ...value, [key]: target, ticket: "", emailCode: "", smsCode: "" });
     const send = async () => {
+        if (sendBlockedReason) {
+            message.warning(sendBlockedReason);
+            return;
+        }
         if (inFlight.current || remaining > 0) return;
         if ((sms && !value.phone.trim()) || (email && !value.email.trim()) || (purpose === "bind" && !password)) {
             message.warning(t("auth.verification.needTarget"));
@@ -45,11 +56,14 @@ export function VerificationFields({
         setRemaining(60);
         onChange({ ...value, ticket: "", emailCode: "", smsCode: "" });
         try {
-            const result = await startVerification({ purpose, method, email: email ? value.email.trim() : undefined, phone: sms ? value.phone.trim() : undefined, password });
+            const result = await startVerification({ purpose, method, email: email ? value.email.trim() : undefined, phone: sms ? value.phone.trim() : undefined, username: purpose === "register" ? username?.trim() || undefined : undefined, password });
             onChange({ ...value, email: email ? value.email.trim().toLowerCase() : "", phone: sms ? value.phone.trim() : "", emailCode: "", smsCode: "", ticket: result.ticket });
             setRemaining(result.retryAfter);
             message.success(purpose === "login" ? t("auth.verification.sentLogin") : t("auth.verification.sent"));
         } catch (error) {
+            // 明确的 4xx 拒绝（用户名已存在、号码格式不对等）没有真正发短信，解除冷却便于修正后立即重发；
+            // 限流和各 5xx/网络错误保留冷却，避免鼓励连续重试。
+            if (error instanceof ApiError && (error.status ?? 500) < 500 && error.status !== 429) setRemaining(0);
             message.error(error instanceof Error ? error.message : t("auth.verification.sendFailed"));
         } finally {
             setSending(false);
@@ -57,8 +71,9 @@ export function VerificationFields({
         }
     };
     const counting = remaining > 0;
-    // 按钮在联系方式为空时保持禁用，避免用户点了才发现没填邮箱/手机号。
-    const targetReady = (sms ? Boolean(value.phone.trim()) : true) && (email ? Boolean(value.email.trim()) : true) && (purpose !== "bind" || Boolean(password));
+    // 按钮在联系方式为空时保持禁用，避免用户点了才发现没填邮箱/手机号；
+    // 注册场景还要求先填用户名，避免没有用户名时白白发送一条短信。
+    const targetReady = (sms ? Boolean(value.phone.trim()) : true) && (email ? Boolean(value.email.trim()) : true) && (purpose !== "bind" || Boolean(password)) && (purpose !== "register" || Boolean(username?.trim()));
     const codeLabel = method === "sms_email" ? t("auth.verification.code") : sms ? t("auth.verification.smsCode") : t("auth.verification.emailCode");
     return (
         <div className="auth-form-fields">

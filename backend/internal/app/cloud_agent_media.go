@@ -16,6 +16,13 @@ import (
 	"yingce/backend/internal/repository"
 )
 
+// 批次候选子节点的落位与前端手动批量生成保持一致：放在批次根节点右侧，
+// 两列排布，避免候选被追加到画布最右侧、展开后看不到。
+const (
+	cloudAgentBatchChildOffsetX = 120.0
+	cloudAgentBatchChildGap     = 36.0
+)
+
 // The Agent uses the same public catalog as the composer, never a second routing policy.
 func (s *Service) cloudAgentModelList(userID string, intent *ModelRequestIntent) (any, error) {
 	access, err := s.userGroupAccess(userID)
@@ -36,7 +43,7 @@ func (s *Service) cloudAgentModelList(userID string, intent *ModelRequestIntent)
 			if !cloudAgentVideoCatalogMatches(intent, m.CapabilitySpec.Operations, "") {
 				continue
 			}
-			items = append(items, map[string]any{"name": m.Name, "capability": m.Capability, "selection": map[string]any{"logicalModelId": m.ID}, "priceLabel": m.PriceLabel, "priceTiers": m.PriceTiers, "options": m.CapabilitySpec, "profiles": m.CapabilityProfiles, "defaults": m.DefaultOptions})
+			items = append(items, map[string]any{"name": m.Name, "displayName": m.Name, "capability": m.Capability, "selection": map[string]any{"logicalModelId": m.ID}, "priceLabel": m.PriceLabel, "priceTiers": cloudAgentCreditPrices(m.PriceTiers), "options": m.CapabilitySpec, "profiles": m.CapabilityProfiles, "defaults": m.DefaultOptions})
 		}
 	}
 	for _, channel := range catalog.Channels {
@@ -48,7 +55,17 @@ func (s *Service) cloudAgentModelList(userID string, intent *ModelRequestIntent)
 						continue
 					}
 				}
-				items = append(items, map[string]any{"name": m.DisplayName, "capability": m.Capability, "selection": map[string]any{"channelId": channel.ID, "channelModelKey": m.ModelKey}, "priceLabel": m.PriceLabel, "priceTiers": m.PriceTiers, "options": m.CapabilityConfig, "defaults": m.DefaultOptions})
+				label := m.ChannelLabel
+				if label == "" || label == m.ModelKey {
+					label = m.DisplayName
+				}
+				if source, lookupErr := s.repo.ChannelModelByKeyIncludingDisabled(channel.ID, m.ModelKey); lookupErr == nil && label == source.ProviderModelKey {
+					label = m.DisplayName
+				}
+				if label == "" || label == m.ModelKey {
+					label = "所选模型"
+				}
+				items = append(items, map[string]any{"name": m.DisplayName, "displayName": label, "capability": m.Capability, "selection": map[string]any{"channelId": channel.ID, "channelModelKey": m.ModelKey}, "priceLabel": m.PriceLabel, "priceTiers": cloudAgentCreditPrices(m.PriceTiers), "options": m.CapabilityConfig, "defaults": m.DefaultOptions})
 			}
 		}
 	}
@@ -62,8 +79,40 @@ func (s *Service) cloudAgentModelList(userID string, intent *ModelRequestIntent)
 	}
 	return map[string]any{
 		"source": catalog.Source, "models": items, "intent": intent,
-		"generationGuidance": "复制 generationArguments，补 prompt 和 referenceNodeIds 即可；续用草稿传 nodeId，新节点 ID/标题/连线交执行器。规格默认省略；用户本轮要求改变时传支持值与 configurationChange，其他已有配置继承。不要传 parameters、binding、count 或 image_to_image。",
+		"catalogGuidance": "该列表只包含符合本次参考素材和权限条件的模型，并非全部模型。列表中没有某个名称不代表该模型不存在；应说明当前条件下未找到可用模型。查找图生或参考生模型时，必须使用本次真实参考节点重新查询。",
+		"priceGuidance": "priceTiers 中以 Credits 结尾的价格单位均为积分；fixed_request 按次，per_second 按秒，token 按每百万 token。价格档不是实际订单报价，用户分组、数量、规格、时长及计费规则影响总额；向用户报具体金额前必须使用相同参数调用 canvas_preflight，报价未核对时明确说明，禁止猜测价格。",
+		"generationGuidance": "复制 generationArguments，补 prompt 和 referenceNodeIds 即可；面向用户只使用 displayName（不存在时用 name），不要展示 selection、模型标识或供应商接口；这些标识只用于工具调用。续用草稿传 nodeId，新节点 ID/标题/连线交执行器。规格默认省略；用户本轮要求改变时传支持值与 configurationChange，其他已有配置继承。不要传 parameters、binding、count 或 image_to_image。",
 	}, nil
+}
+
+// 模型目录供 Agent 阅读时统一转换微积分，避免把内部整数当成用户积分。
+func cloudAgentCreditPrices(tiers any) any {
+	encoded, err := json.Marshal(tiers)
+	if err != nil {
+		return nil
+	}
+	var value any
+	if json.Unmarshal(encoded, &value) != nil {
+		return nil
+	}
+	var convert func(any)
+	convert = func(node any) {
+		switch item := node.(type) {
+		case []any:
+			for _, child := range item { convert(child) }
+		case map[string]any:
+			for key, child := range item {
+				if strings.HasSuffix(key, "Microcredits") {
+					if number, ok := child.(float64); ok {
+						item[strings.TrimSuffix(key, "Microcredits")+"Credits"] = number / float64(CreditScale)
+						delete(item, key)
+					}
+				} else { convert(child) }
+			}
+		}
+	}
+	convert(value)
+	return value
 }
 
 // Resolve actual canvas resources before filtering the shared catalog. Counts
@@ -157,6 +206,9 @@ type cloudAgentMediaPlan struct {
 	// Prepared is populated by the auto path after its dry admission. Approval
 	// mode keeps the same admission in state.Approval.Prepared.
 	Prepared *cloudAgentPreparedMedia `json:"-"`
+	// BatchGroupRootID / BatchGroupChildIDs 让多模型拆单复用画布批次节点的父子结构。
+	BatchGroupRootID   string   `json:"-"`
+	BatchGroupChildIDs []string `json:"-"`
 }
 
 // A resumed draft's incoming edges must describe the new approved inputs,
@@ -1031,6 +1083,26 @@ func jsonValuesEqual(left, right any) bool {
 	return leftErr == nil && rightErr == nil && string(leftJSON) == string(rightJSON)
 }
 
+// cloudAgentBatchChildIndex 返回候选子节点在批次根节点 batchChildIds 里的位置。
+func cloudAgentBatchChildIndex(root map[string]any, nodeID string) int {
+	meta, _ := root["metadata"].(map[string]any)
+	switch ids := meta["batchChildIds"].(type) {
+	case []any:
+		for index, value := range ids {
+			if stringValue(value) == nodeID {
+				return index
+			}
+		}
+	case []string:
+		for index, value := range ids {
+			if value == nodeID {
+				return index
+			}
+		}
+	}
+	return -1
+}
+
 // createCloudAgentMediaNode 为指定用户的画布保存计划中的媒体节点及引用连线。
 // task 为空时保存待审批草稿，否则绑定已创建任务；policy 校验配额，recorder 可记录撤销事件。
 // 返回保存错误；提交生成时由调用方放在任务、计费和 Agent 检查点的同一个事务中执行。
@@ -1055,6 +1127,30 @@ func createCloudAgentMediaNode(repo *repository.Repository, userID, canvasID str
 			y, _ = position["y"].(float64)
 		}
 	}
+	// 多模型候选子节点要贴着批次根节点摆放；默认的“画布最右侧”会让展开后的
+	// 候选跑到很远的位置，看起来像没有展开。
+	if plan.BatchGroupRootID != "" {
+		if root := cloudAgentNodeByID(nodes, plan.BatchGroupRootID); root != nil {
+			if rootPosition, ok := root["position"].(map[string]any); ok {
+				rootX, _ := rootPosition["x"].(float64)
+				rootY, _ := rootPosition["y"].(float64)
+				rootWidth, _ := root["width"].(float64)
+				childWidth, childHeight := 720.0, 405.0
+				if descriptor, supported := cloudAgentNodeCapabilityForGenerationMode(a.Mode); supported {
+					childWidth, childHeight = descriptor.DefaultWidth, descriptor.DefaultHeight
+				}
+				if a.Size == "9:16" {
+					childWidth, childHeight = 360, 640
+				}
+				index := cloudAgentBatchChildIndex(root, a.NodeID)
+				if index < 0 {
+					index = 0
+				}
+				x = rootX + rootWidth + cloudAgentBatchChildOffsetX + float64(index%2)*(childWidth+cloudAgentBatchChildGap)
+				y = rootY + float64(index/2)*(childHeight+cloudAgentBatchChildGap)
+			}
+		}
+	}
 	var input struct {
 		Config map[string]any `json:"config"`
 	}
@@ -1077,6 +1173,15 @@ func createCloudAgentMediaNode(repo *repository.Repository, userID, canvasID str
 	}
 	meta["prompt"] = cloudAgentMediaComposerPrompt(a.Prompt, refs)
 	meta["composerContent"] = meta["prompt"]
+	// 多模型拆单：每个模型一个批次根节点，其余张数作为子节点。
+	if plan.BatchGroupRootID != "" && plan.BatchGroupRootID != a.NodeID {
+		meta["batchRootId"] = plan.BatchGroupRootID
+	}
+	if len(plan.BatchGroupChildIDs) > 0 {
+		meta["isBatchRoot"], meta["batchChildIds"] = true, plan.BatchGroupChildIDs
+		meta["batchFailedCount"] = 0
+		meta["imageBatchExpanded"] = true
+	}
 	if task != nil {
 		meta["status"], meta["taskId"], meta["taskStatus"] = "loading", task.ID, "queued"
 		delete(meta, "agentDraftRunId")

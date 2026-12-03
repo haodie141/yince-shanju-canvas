@@ -691,7 +691,7 @@ func TestCloudAgentImageCatalogTreatsUnselectedPricedOptionsAsCandidates(t *test
 			break
 		}
 	}
-	if logicalEntry == nil || len(logicalEntry["priceTiers"].([]PublicLogicalModelPriceTier)) != 9 {
+	if logicalEntry == nil || len(logicalEntry["priceTiers"].([]any)) != 9 {
 		t.Fatalf("agent catalog did not expose the logical candidate with 9 price tiers: %#v", logicalEntry)
 	}
 	defaultRoute, err := s.ResolveLogicalModel(nil, imageModel.ID, intent)

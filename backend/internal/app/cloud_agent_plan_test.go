@@ -7,6 +7,42 @@ import (
 	"yingce/backend/internal/model"
 )
 
+func TestCloudAgentAskUserHidesKnownModelKeys(t *testing.T) {
+	state := &cloudAgentRuntime{Events: []CloudAgentEvent{{Type: "tool_completed", Payload: map[string]any{
+		"toolName": "model_list", "result": map[string]any{"models": []map[string]any{{"name": "MiniMax H3", "displayName": "闪剧影视 A", "selection": map[string]any{"channelModelKey": "cinema-a"}}}},
+	}}}}
+	call := cloudAgentCall{}
+	call.Function.Arguments = `{"question":"选择 cinema-a","fields":[{"id":"model","title":"模型","type":"single_select","defaultValue":"影视 A（cinema-a）","options":[{"label":"影视 A（cinema-a）"},{"id":"other","label":"其他（推荐）"}]}]}`
+	result, err := cloudAgentAskUser(call, state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := result.(map[string]any)
+	field := body["fields"].([]map[string]any)[0]
+	options := field["options"].([]map[string]any)
+	if body["question"] != "选择 闪剧影视 A" || options[0]["label"] != "影视 A" || field["defaultValue"] != "影视 A" || options[1]["label"] != "其他（推荐）" || options[1]["id"] != "other" {
+		t.Fatalf("unexpected question: %#v", body)
+	}
+}
+
+func TestCloudAgentModelStreamDoesNotExposeSplitKeys(t *testing.T) {
+	state := &cloudAgentRuntime{ModelDisplayNames: map[string]string{"upstream-model-123": "闪剧影视 A"}, Events: []CloudAgentEvent{{Type: "tool_completed", Payload: map[string]any{
+		"toolName": "model_list", "result": map[string]any{"models": []map[string]any{{"displayName": "闪剧影视 A", "selection": map[string]any{"channelModelKey": "cinema-a"}}}},
+	}}}}
+	for _, text := range []string{"选择 cinema", "选择 cinema-", "选择 cinema-a"} {
+		got := cloudAgentSafeModelStreamText(state, text)
+		if strings.Contains(got, "cinema") {
+			t.Fatalf("stream exposed model key: %q", got)
+		}
+	}
+	if got := cloudAgentSafeModelStreamText(state, "选择 cinema-a 完成"); got != "选择 闪剧影视 A 完成" {
+		t.Fatalf("unexpected text: %q", got)
+	}
+	if got := cloudAgentSafeModelStreamText(state, "选择 upstream-model-123 完成"); got != "选择 闪剧影视 A 完成" {
+		t.Fatalf("upstream key exposed: %q", got)
+	}
+}
+
 func TestCloudAgentPlanUpdateAndPending(t *testing.T) {
 	state := &cloudAgentRuntime{}
 	call := cloudAgentCall{ID: "plan-1"}

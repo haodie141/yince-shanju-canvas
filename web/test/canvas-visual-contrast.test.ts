@@ -45,4 +45,11 @@ describe("canvas visual contrast", () => {
         expect(source).toContain('border: isComposerNode ? "0" : "1px solid transparent"');
         expect(source).not.toContain('border: isComposerNode ? "0" : `1px solid ${theme.node.edge}`');
     });
+
+    test("keeps the image layer trigger opaque over dark media", async () => {
+        const source = await Bun.file(new URL("../src/components/canvas/canvas-image-layer-controls.tsx", import.meta.url)).text();
+
+        expect(source).toContain("bg-popover");
+        expect(source).not.toContain("bg-black/60");
+    });
 });

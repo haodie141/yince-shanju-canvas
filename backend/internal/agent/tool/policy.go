@@ -118,6 +118,7 @@ const (
 	ImageTextDetect        = "image_text_detect"
 	ImageAnnotationRender  = "image_annotation_render"
 	CanvasExtractVideoTail = "canvas_extract_video_tail"
+	CanvasMergeVideos      = "canvas_merge_videos"
 	SkillReadFile          = "skill_read_file"
 	SkillSearch            = "skill_search"
 	SkillMarketSearch      = "skill_market_search"
@@ -176,6 +177,7 @@ func policies() []Policy {
 		{Name: ImageTextDetect, Kind: KindPrepare, RequiresCanvas: true},
 		{Name: ImageAnnotationRender, Kind: KindPrepare, RequiresCanvas: true, OutsideTransaction: true},
 		{Name: CanvasExtractVideoTail, Kind: KindWrite, RequiresCanvas: true, OutsideTransaction: true},
+		{Name: CanvasMergeVideos, Kind: KindWrite, RequiresCanvas: true},
 		{Name: SkillReadFile, Kind: KindRead, Cacheable: true, CacheScope: CacheSkillVersion, OffsetDefaults: offsets, RequiresSkills: true, OutsideTransaction: true},
 		{Name: SkillSearch, Kind: KindRead, RequiresSkills: true, OutsideTransaction: true},
 		{Name: SkillMarketSearch, Kind: KindRead, OutsideTransaction: true},

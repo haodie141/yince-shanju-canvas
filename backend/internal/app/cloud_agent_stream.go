@@ -15,6 +15,7 @@ import (
 func newCloudAgentStreamPublisher(s *Service, userID, taskID, kind string) *taskTextStreamPublisher {
 	p := newTaskTextStreamPublisher(s, userID, taskID)
 	written := 0
+	streamText := ""
 	p.sink = func(delta string) error {
 		remaining := 32000 - written
 		if remaining <= 0 {
@@ -29,6 +30,7 @@ func newCloudAgentStreamPublisher(s *Service, userID, taskID, kind string) *task
 		if delta == "" {
 			return nil
 		}
+		nextText := streamText + delta
 		for attempt := 0; attempt < 3; attempt++ {
 			run, err := s.repo.CloudAgentForActiveTask(userID, taskID)
 			if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -49,7 +51,14 @@ func newCloudAgentStreamPublisher(s *Service, userID, taskID, kind string) *task
 				if kind == "reasoning_delta" {
 					messageID += ":reasoning"
 				}
-				state.event(run.ID, kind, map[string]any{"messageId": messageID, "text": delta})
+				eventKind, text := kind, delta
+				if len(cloudAgentModelDisplayNames(&state)) > 0 {
+					eventKind, text = "assistant_snapshot", cloudAgentSafeModelStreamText(&state, nextText)
+					if kind == "reasoning_delta" {
+						eventKind = "reasoning_message"
+					}
+				}
+				state.event(run.ID, eventKind, map[string]any{"messageId": messageID, "text": text})
 				return cloudAgentSave(current, &state)
 			})
 			if errors.Is(err, repository.ErrCreationConflict) {
@@ -57,6 +66,7 @@ func newCloudAgentStreamPublisher(s *Service, userID, taskID, kind string) *task
 			}
 			if err == nil {
 				written += len(delta)
+				streamText = nextText
 			}
 			return err
 		}

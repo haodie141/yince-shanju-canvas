@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+	"yingce/backend/internal/kernel"
 	"yingce/backend/internal/model"
 )
 
@@ -35,7 +36,12 @@ func (r *Repository) UpdateUserLoginTime(userID string, now time.Time) error {
 
 func (r *Repository) UserByAccount(account string) (*model.User, error) {
 	var user model.User
-	if err := r.db.Where("lower(username) = lower(?) OR lower(email) = lower(?)", account, account).First(&user).Error; err != nil {
+	query := r.db.Where("lower(username) = lower(?) OR lower(email) = lower(?)", account, account)
+	// 已验证手机号也可以作为密码登录账号；输入按中国大陆号码归一化，避免 +86 前缀差异查不到。
+	if phone := kernel.MainlandPhoneE164(account); phone != "" {
+		query = query.Or("phone = ?", phone)
+	}
+	if err := query.First(&user).Error; err != nil {
 		return nil, err
 	}
 	return &user, nil
@@ -86,7 +92,7 @@ func (r *Repository) AdminUsers(keyword string, role model.UserRole, status mode
 	}
 	if value := strings.TrimSpace(keyword); value != "" {
 		pattern := "%" + strings.ToLower(value) + "%"
-		query = query.Where("lower(username) LIKE ? OR lower(display_name) LIKE ? OR lower(email) LIKE ?", pattern, pattern, pattern)
+		query = query.Where("lower(username) LIKE ? OR lower(display_name) LIKE ? OR lower(email) LIKE ? OR phone LIKE ?", pattern, pattern, pattern, pattern)
 	}
 	if role == model.UserRoleAdmin || role == model.UserRoleUser {
 		query = query.Where("role = ?", role)

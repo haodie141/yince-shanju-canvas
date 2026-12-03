@@ -34,9 +34,11 @@ func (s *Service) finishCloudAgentCleanup(ctx context.Context, run *model.CloudA
 		}
 		run = refreshed
 	}
+	mergeID := ""
+	if decodeErr == nil { mergeID = state.MergeTaskID }
 	seen := map[string]bool{}
 	awaitingMedia := false
-	for _, id := range []string{run.ID, activeID, mediaID} {
+	for _, id := range []string{run.ID, activeID, mediaID, mergeID} {
 		if id == "" || seen[id] {
 			continue
 		}

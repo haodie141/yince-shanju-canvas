@@ -219,7 +219,7 @@ func validateCloudAgentRuntime(run *model.CloudAgentExecution, state *cloudAgent
 			return err
 		}
 	}
-	if state.ActiveTaskID != "" && state.MediaTaskID != "" {
+	if (state.ActiveTaskID != "" && (state.MediaTaskID != "" || state.MergeTaskID != "")) || (state.MediaTaskID != "" && state.MergeTaskID != "") {
 		return errors.New("Agent runtime has multiple active tasks")
 	}
 	if state.HistoryIncludesCurrent && len(state.Canonical.Messages) < len(state.TextHistory) {
@@ -245,6 +245,9 @@ func validateCloudAgentRuntime(run *model.CloudAgentExecution, state *cloudAgent
 		if !cloudAgentContainsString(state.TaskIDs, state.MediaTaskID) || state.CallIndex >= len(state.Calls) || (state.Calls[state.CallIndex].Function.Name != "generate_media" && state.Calls[state.CallIndex].Function.Name != "image_layer_split") {
 			return errors.New("Agent runtime media task is not attached to current call")
 		}
+	}
+	if state.MergeTaskID != "" && (!cloudAgentContainsString(state.TaskIDs, state.MergeTaskID) || state.CallIndex >= len(state.Calls) || state.Calls[state.CallIndex].Function.Name != "canvas_merge_videos") {
+		return errors.New("Agent runtime merge task is not attached to current call")
 	}
 	if err := validateCloudAgentMediaBatch(state); err != nil {
 		return err

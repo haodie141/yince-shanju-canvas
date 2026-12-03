@@ -22,6 +22,7 @@ type VerificationRequest struct {
 	Method   string `json:"method"`
 	Email    string `json:"email"`
 	Phone    string `json:"phone"`
+	Username string `json:"username"`
 	Password string `json:"password"`
 }
 type VerificationTicket struct {
@@ -70,6 +71,12 @@ func (s *Service) StartVerification(ctx context.Context, actor *model.User, req 
 	}
 	if err := s.checkVerificationPolicy(p, req.Purpose, req.Method); err != nil {
 		return nil, err
+	}
+	// 注册重名优先于邮箱/手机号占用提示，否则用户会把真实原因误读成联系方式冲突。
+	if req.Purpose == "register" {
+		if err := s.usernameAvailable(NormalizeUsername(req.Username)); err != nil {
+			return nil, err
+		}
 	}
 	email, phone := "", ""
 	if req.Method == "email" || req.Method == "sms_email" {
@@ -152,9 +159,15 @@ func (s *Service) StartVerification(ctx context.Context, actor *model.User, req 
 		}
 	}
 	if phone != "" {
-		smsCode, err = randomNumericCode(6)
-		if err != nil {
-			return nil, err
+		if req.Method == "sms_email" && emailCode != "" {
+			// 双通道注册页只有一个验证码输入框，短信和邮件必须使用同一个码，
+			// 否则用户无论填哪种都会有一路校验失败。
+			smsCode = emailCode
+		} else {
+			smsCode, err = randomNumericCode(6)
+			if err != nil {
+				return nil, err
+			}
 		}
 		v.PhoneHash, err = s.verificationHash(v.ID + ":sms:" + phone + ":" + smsCode)
 		if err != nil {
@@ -207,6 +220,20 @@ func (s *Service) StartVerification(ctx context.Context, actor *model.User, req 
 	}
 	return ticket, nil
 }
+
+// usernameAvailable 在注册锁或发码入口确认用户名未被占用；空用户名（邮箱一体注册）跳过。
+func (s *Service) usernameAvailable(username string) error {
+	if strings.TrimSpace(username) == "" {
+		return nil
+	}
+	if _, err := s.repo.UserByUsername(username); err == nil {
+		return kernel.BadAuthRequest("用户名已存在")
+	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+		return err
+	}
+	return nil
+}
+
 func (s *Service) contactAvailable(email, phone, ownID string) error {
 	for _, kind := range []string{"email", "sms"} {
 		var user *model.User
@@ -226,7 +253,7 @@ func (s *Service) contactAvailable(email, phone, ownID string) error {
 			user, err = s.repo.UserByPhone(phone)
 		}
 		if err == nil && user.ID != ownID {
-			return kernel.BadAuthRequest("该邮箱或手机号已被使用")
+			return kernel.BadAuthRequest("该手机号已被使用")
 		}
 		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 			return err

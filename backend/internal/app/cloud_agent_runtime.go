@@ -134,11 +134,13 @@ type cloudAgentRuntime struct {
 	ProfileReads       map[string]bool                       `json:"profileReads,omitempty"`
 	ToolReadResults    map[string]cloudAgentCachedToolResult `json:"toolReadResults,omitempty"`
 	ToolReadReplays    map[string]int                        `json:"toolReadReplays,omitempty"`
+	ModelDisplayNames  map[string]string                     `json:"modelDisplayNames,omitempty"`
 	readCacheExecution bool                                  `json:"-"`
 	Canonical          canonicalAgentRequest                 `json:"canonical"`
 	ActiveTaskID       string                                `json:"activeTaskId"`
 	ActiveTextDraft    string                                `json:"activeTextDraft,omitempty"`
 	MediaTaskID        string                                `json:"mediaTaskId,omitempty"`
+	MergeTaskID        string                                `json:"mergeTaskId,omitempty"`
 	// MediaBatch 是 generate_media_batch 的批次状态；与 MediaTaskID 互斥（见 validateCloudAgentMediaBatch）。
 	MediaBatch   *cloudAgentMediaBatch           `json:"mediaBatch,omitempty"`
 	TaskIDs      []string                        `json:"taskIds"`
@@ -269,6 +271,7 @@ func (s *Service) ensureCloudAgentExecution(task *model.Task, initial cloudAgent
 	// immutable task-history anchor. Leaving this nil makes every new Pi run
 	// fail its first checkpoint with "Agent runtime task history is invalid".
 	state := cloudAgentRuntime{Request: initial.Request, Policy: initial.Policy, ParentID: initial.ParentID, Fingerprint: initial.Fingerprint, CreativeAnchor: initial.CreativeAnchor, TextHistory: input.TextHistory, Skills: initial.Skills, SkillVersions: initial.SkillVersions, SkillHints: initial.SkillHints, Memory: initial.Memory, Profile: initial.Profile, Canonical: canonical, ActiveTaskID: "", TaskIDs: []string{task.ID}, Step: 0, Decisions: map[string]string{}, Plan: initial.Plan, ConfirmationRounds: initial.ConfirmationRounds, ConfirmationFingerprints: append([]string(nil), initial.ConfirmationFingerprints...), PendingConfirmationFingerprint: "", Events: []CloudAgentEvent{}, StepLimits: limits}
+	cloudAgentLoadModelDisplayNames(s.repo, &state)
 	if !carrier {
 		state.ActiveTaskID = task.ID
 		state.Step = 1

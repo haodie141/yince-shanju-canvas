@@ -4,9 +4,21 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 )
+
+var mainlandPhonePattern = regexp.MustCompile(`^1[3-9][0-9]{9}$`)
+
+// MainlandPhoneE164 归一化中国大陆手机号；无效号码返回空字符串。
+func MainlandPhoneE164(value string) string {
+	value = strings.TrimPrefix(strings.TrimSpace(value), "+86")
+	if !mainlandPhonePattern.MatchString(value) {
+		return ""
+	}
+	return "+86" + value
+}
 
 // NewID 生成唯一标识符。
 func NewID() string {

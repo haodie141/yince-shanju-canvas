@@ -318,6 +318,34 @@ test("competing browser generation asset writes fail closed before entering stor
     }
 });
 
+test("insecure http origin falls back to the in-page generation asset lock", async () => {
+    const originalWindow = (globalThis as { window?: unknown }).window;
+    const originalDocument = (globalThis as { document?: unknown }).document;
+    const originalNavigator = (globalThis as { navigator?: unknown }).navigator;
+    Object.defineProperty(globalThis, "window", { configurable: true, value: { isSecureContext: false } });
+    Object.defineProperty(globalThis, "document", { configurable: true, value: {} });
+    Object.defineProperty(globalThis, "navigator", { configurable: true, value: {} });
+    let entered = 0;
+
+    try {
+        await withGenerationAssetStorageLock(
+            "account-insecure-origin",
+            async () => {
+                entered += 1;
+            },
+            { requireCrossRealmLock: true },
+        );
+        assert.equal(entered, 1, "insecure http origins can only provide the in-page lock and must not fail generation");
+    } finally {
+        if (originalWindow === undefined) delete (globalThis as { window?: unknown }).window;
+        else Object.defineProperty(globalThis, "window", { configurable: true, value: originalWindow });
+        if (originalDocument === undefined) delete (globalThis as { document?: unknown }).document;
+        else Object.defineProperty(globalThis, "document", { configurable: true, value: originalDocument });
+        if (originalNavigator === undefined) delete (globalThis as { navigator?: unknown }).navigator;
+        else Object.defineProperty(globalThis, "navigator", { configurable: true, value: originalNavigator });
+    }
+});
+
 test("an aborted generation asset fence prevents the durable catalog write", async () => {
     const controller = new AbortController();
     controller.abort();

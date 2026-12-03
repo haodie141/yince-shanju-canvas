@@ -44,6 +44,7 @@ func TestCloudAgentToolSchemaStaysCompact(t *testing.T) {
 			{"properties": map[string]any{"type": map[string]any{"const": "add_node"}}, "required": []string{"nodeType"}},
 			{"properties": map[string]any{"type": map[string]any{"const": "update_node"}}, "required": []string{"patch"}},
 			{"properties": map[string]any{"type": map[string]any{"const": "connect_nodes"}}, "required": []string{"fromNodeId", "toNodeId"}},
+			{"properties": map[string]any{"type": map[string]any{"const": "delete_connection"}}},
 		}
 		gotJSON, _ := json.Marshal(opItem["oneOf"])
 		wantJSON, _ := json.Marshal(want)
@@ -74,7 +75,8 @@ func TestCloudAgentToolSchemaStaysCompact(t *testing.T) {
 	// canvas_preflight（描述已压缩，批量参数复用同一份结构）并把 ask_user 放宽到 16 个字段后为
 	// 34 个工具、44,091 字节，预算显式上调到 45,000，保留约2%的余量。新增工具或字段时请重新测量并有意识地
 	// 调整这个数字，而不是让 schema 悄悄膨胀（它每一步都要发、还在前缀最前面）。
-	if len(raw) > 45000 {
-		t.Fatalf("平台工具 schema 体积 %d 字节超出预算 45000：请压缩描述或显式调整预算", len(raw))
+	// 视频拼接新增一个有序节点列表和输出节点字段；保留少量余量。
+	if len(raw) > 46500 {
+		t.Fatalf("平台工具 schema 体积 %d 字节超出预算 46500：请压缩描述或显式调整预算", len(raw))
 	}
 }

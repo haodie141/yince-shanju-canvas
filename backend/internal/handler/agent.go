@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"math"
 	"net/http"
 	"strconv"
@@ -357,6 +358,8 @@ func RegisterAgentRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		if err := svc.DecideCloudAgentApproval(user.ID, c.Param("id"), c.Param("approvalId"), req.Decision, req.Reason, req.MediaSettings); err != nil {
+			// 审批决定的失败原因只进服务端日志，便于排查前端未展示细节的情况。
+			log.Printf("[Agent] approval decision failed run=%s approval=%s decision=%s: %v", c.Param("id"), c.Param("approvalId"), req.Decision, err)
 			failService(c, err)
 			return
 		}

@@ -4,10 +4,33 @@ import { getActiveUserScope } from "@/lib/user-scope";
 
 export type AgentPermissionMode = "read_only" | "auto" | "request_approval";
 export type AgentReasoningMode = import("@/lib/text-thinking").ThinkingRequest;
+export type AgentMediaModelSetting = {
+    logicalModelId?: string;
+    channelId?: string;
+    channelModelKey?: string;
+    count: number;
+    // 多模型共享一套选择器，但各模型支持的画幅格式不同（像素或比例），
+    // 由前端为每个模型分别适配后再提交。
+    size?: string;
+    imageResolution?: string;
+    quality?: string;
+    imageParameters?: string;
+};
+
+/** 批量审批里每个条目的生成方式：single=只生成一张，batch=按模型×张数生成候选。 */
+export type AgentMediaBatchItemMode = {
+    nodeId: string;
+    mode: "single" | "batch";
+};
+
 export type AgentMediaSettings = {
     logicalModelId?: string;
     channelId?: string;
     channelModelKey?: string;
+    /** 图片多模型批量：同一提示词按「模型 × 张数」拆成独立任务并发生成。 */
+    imageModels?: AgentMediaModelSetting[];
+    /** 批量图片审批的逐条生成方式；只对 generate_media_batch 生效。 */
+    batchItems?: AgentMediaBatchItemMode[];
     size: string;
     imageResolution?: string;
     imageParameters?: string;
@@ -36,7 +59,7 @@ export type AgentProfileView = {
 };
 
 export type AgentApprovalPreviewOperation =
-    "add_node" | "update_node" | "connect_nodes" | "arrange_nodes" | "generate_media" | "generate_media_item" | "build_board" | "create_storyboard" | "edit_storyboard" | "create_character" | "plan_step" | "adopt_drama_media";
+    "add_node" | "update_node" | "connect_nodes" | "delete_connection" | "arrange_nodes" | "generate_media" | "generate_media_item" | "build_board" | "create_storyboard" | "edit_storyboard" | "create_character" | "plan_step" | "adopt_drama_media";
 
 export type AgentApprovalPreviewItem = {
     operation: AgentApprovalPreviewOperation;
@@ -45,6 +68,9 @@ export type AgentApprovalPreviewItem = {
     resultTitle?: string;
     nodeType?: string;
     nodeTypeLabel?: string;
+    /** 批量图片审批：资产分类与逐条生成方式，用于表单默认值与回显。 */
+    assetCategory?: string;
+    batchMode?: "single" | "batch";
     targetNodeId?: string;
     targetNodeTitle?: string;
     targetNodeType?: string;
@@ -361,10 +387,9 @@ export function subscribeAgentEvents(
                 throw new Error("Agent 连接已中断，运行仍保留，可重新连接");
             } catch (error) {
                 if (controller.signal.aborted) return;
-                if (++failures >= 5) {
+                if (++failures === 5) {
                     options.onConnectionChange?.("disconnected");
                     options.onError?.(error);
-                    return;
                 }
             } finally {
                 clearTimeout(watchdog!);

@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { applyAgentCanvasPatch, mergeAgentCanvasEditor, type AgentCanvasPatch } from "@/lib/canvas/agent-canvas-patch";
 import { isCanvasNodeGenerating } from "@/lib/canvas/canvas-node-task-state";
+import { reconcileCompletedCanvasTask } from "@/lib/canvas/canvas-task-state";
 import type { CanvasProject } from "@/stores/canvas/use-canvas-store";
 import { CanvasNodeType, type CanvasNodeData } from "@/types/canvas";
 
@@ -8,6 +9,17 @@ const node: CanvasNodeData = { id: "video-1", title: "满月动画", type: Canva
 const project: CanvasProject = { id: "canvas", title: "画布", nodes: [node], connections: [], chatSessions: [], activeChatId: null, viewport: { x: 12, y: 24, k: 1 }, createdAt: "2026-09-13", updatedAt: "2026-09-13" };
 const failed: CanvasNodeData = { ...node, metadata: { ...node.metadata, status: "error", taskStatus: "failed", errorDetails: "上游拒绝" } };
 const patch: AgentCanvasPatch = { canvasId: project.id, updatedAt: "2026-09-13T12:00:00Z", nodes: [{ before: node, after: failed }], connections: [] };
+
+test("only a confirmed matching completed task clears a stale queued state", () => {
+    const ready = { ...node, metadata: { ...node.metadata, status: "success" as const, content: "/video.mp4", taskStatus: "queued" } };
+    expect(isCanvasNodeGenerating(ready)).toBe(true);
+    expect(reconcileCompletedCanvasTask(ready, { id: "task-1", status: "running" })).toBe(ready);
+    expect(reconcileCompletedCanvasTask(ready, { id: "task-2", status: "succeeded" })).toBe(ready);
+    const repaired = reconcileCompletedCanvasTask(ready, { id: "task-1", status: "succeeded" });
+    expect(repaired.metadata?.taskStatus).toBe("succeeded");
+    expect(isCanvasNodeGenerating(repaired)).toBe(false);
+    expect(repaired.metadata?.content).toBe(ready.metadata.content);
+});
 
 test("failed Agent task patches only its node and unlocks generation", () => {
     expect(isCanvasNodeGenerating(node)).toBe(true);

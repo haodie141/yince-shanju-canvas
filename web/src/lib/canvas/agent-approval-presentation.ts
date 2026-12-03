@@ -41,7 +41,7 @@ function fieldLabel(key: string, nodeType: string): string {
 }
 
 function operation(value: unknown): AgentApprovalPreviewOperation | null {
-    return value === "add_node" || value === "update_node" || value === "connect_nodes" || value === "arrange_nodes" || value === "generate_media" || value === "generate_media_item" || value === "build_board" || value === "create_storyboard" || value === "edit_storyboard" || value === "create_character" || value === "plan_step" || value === "adopt_drama_media" ? value : null;
+    return value === "add_node" || value === "update_node" || value === "connect_nodes" || value === "delete_connection" || value === "arrange_nodes" || value === "generate_media" || value === "generate_media_item" || value === "build_board" || value === "create_storyboard" || value === "edit_storyboard" || value === "create_character" || value === "plan_step" || value === "adopt_drama_media" ? value : null;
 }
 
 function normalizeServerPreview(value: unknown): AgentApprovalPresentation | null {
@@ -61,6 +61,8 @@ function normalizeServerPreview(value: unknown): AgentApprovalPresentation | nul
             resultTitle: text(item.resultTitle, 120) || undefined,
             nodeType: text(item.nodeType, 32) || undefined,
             nodeTypeLabel: text(item.nodeTypeLabel, 48) || undefined,
+            assetCategory: text(item.assetCategory, 32) || undefined,
+            batchMode: item.batchMode === "single" || item.batchMode === "batch" ? item.batchMode : undefined,
             targetNodeId: text(item.targetNodeId, 120) || undefined,
             targetNodeTitle: text(item.targetNodeTitle, 120) || undefined,
             targetNodeType: text(item.targetNodeType, 32) || undefined,
@@ -98,12 +100,16 @@ function canvasFallback(args: RecordValue | null): AgentApprovalPresentation {
             items.push({ operation: kind, nodeTitle: target, nodeType: type || undefined, nodeTypeLabel: label || undefined, resultTitle: resultTitle || undefined, fields: fields.length ? [...new Set(fields)] : ["已配置字段"], summary: `修改${label || "节点"}《${target}》的${fields.length ? [...new Set(fields)].join("、") : "已配置字段"}${resultTitle ? `，名称改为《${resultTitle}》` : ""}` });
             continue;
         }
+        if (kind === "delete_connection") {
+            items.push({ operation: kind, summary: `删除残留连线（引用 ${shortReference(op.id)}）` });
+            continue;
+        }
         const from = shortReference(op.fromNodeId);
         const to = shortReference(op.toNodeId);
         items.push({ operation: kind, nodeTitle: `来源（引用 ${from}）`, targetNodeTitle: `目标（引用 ${to}）`, summary: `建立来源（引用 ${from}）→目标（引用 ${to}）的引用连线` });
     }
     const counts = items.reduce<Record<string, number>>((out, item) => { out[item.operation] = (out[item.operation] || 0) + 1; return out; }, {});
-    const parts = [counts.add_node ? `新增 ${counts.add_node} 个节点` : "", counts.update_node ? `修改 ${counts.update_node} 个节点` : "", counts.connect_nodes ? `建立 ${counts.connect_nodes} 条引用连线` : ""].filter(Boolean);
+    const parts = [counts.add_node ? `新增 ${counts.add_node} 个节点` : "", counts.update_node ? `修改 ${counts.update_node} 个节点` : "", counts.connect_nodes ? `建立 ${counts.connect_nodes} 条引用连线` : "", counts.delete_connection ? `删除 ${counts.delete_connection} 条残留连线` : ""].filter(Boolean);
     return { source: "fallback", kind: "canvas_mutation", title: "确认画布修改", description: parts.length ? `Agent 准备${parts.join("，")}。历史审批缺少画布快照，以下目标使用安全引用标识；无法确认具体目标时不会代替当前画布。` : "审批参数不完整，无法确认具体修改目标，请重新读取画布后再申请审批。", items, };
 }
 

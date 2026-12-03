@@ -209,7 +209,7 @@ export function CanvasNodePromptPanel({
             mode,
         ),
     };
-    const config = buildNodeConfig(globalConfig, node, mode, requirements, referenceImageSize);
+    const config = buildNodeConfig(globalConfig, node, mode, requirements, referenceImageSize, projectId);
     const resolvedRequirements: ModelRequirements = {
         ...requirements,
         options: modelRequestOptions(config, mode),

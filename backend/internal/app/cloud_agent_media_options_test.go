@@ -354,3 +354,22 @@ func TestCloudAgentMediaCatalogOffersMinimalGenerationArguments(t *testing.T) {
 		}
 	}
 }
+
+func TestCloudAgentCreditPricesConvertMicrocredits(t *testing.T) {
+	tiers := []PublicChannelModelPriceTier{{BillingMode: "fixed_request", UnitPriceMicrocredits: 200000}}
+	result := cloudAgentCreditPrices(tiers).([]any)[0].(map[string]any)
+	if result["unitPriceCredits"] != 0.2 {
+		t.Fatalf("expected 0.2 credits, got %#v", result)
+	}
+	if _, ok := result["unitPriceMicrocredits"]; ok {
+		t.Fatalf("raw microcredits exposed: %#v", result)
+	}
+}
+
+func TestCloudAgentCreditsLabelPreservesSmallAmounts(t *testing.T) {
+	for amount, want := range map[int64]string{0: "0 积分", 1000: "0.001 积分", 200000: "0.2 积分", 1000000: "1 积分"} {
+		if got := cloudAgentCreditsLabel(amount); got != want {
+			t.Fatalf("%d microcredits: got %q, want %q", amount, got, want)
+		}
+	}
+}

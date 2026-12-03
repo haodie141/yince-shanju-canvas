@@ -369,7 +369,7 @@ func (p dramaVideoProfile) effectiveResolution(resolution string) string {
 	key := dramaVideoResolutionKey(resolution)
 	tier := dramaResolutionTier(resolution)
 	for _, label := range p.video.Resolutions {
-		if dramaVideoResolutionKey(label) == key || (p.video.FixedScreenSpec != nil && tier != "" && dramaResolutionTier(label) == tier) {
+		if dramaVideoResolutionKey(label) == key || (dramaUsesLabeledVideoScreen(p.video) && tier != "" && dramaResolutionTier(label) == tier) {
 			return resolution
 		}
 	}
@@ -860,8 +860,7 @@ func dramaRatioValue(value string) (float64, bool) {
 }
 
 // dramaVideoScreen 是剧情段视频按作品画幅出片时发送的画面参数。声明了比例参数的模型发 Size；
-// 能力里带 fixedScreenSpec 的模型（如 AutoDL）用完整分辨率标签表达横竖，任务准入会清空它们的 size，
-// 只能发 Resolution（例如 768p竖）。Issue 非空表示所选模型给不出这个画幅。
+// 用完整分辨率标签表达横竖的模型只发 Resolution（例如 768p竖）。Issue 非空表示模型给不出这个画幅。
 type dramaVideoScreen struct {
 	Size       string
 	Resolution string
@@ -877,6 +876,25 @@ func (s dramaVideoScreen) apply(config map[string]any) {
 	}
 }
 
+// dramaUsesLabeledVideoScreen 判断模型是否以分辨率标签表达画幅；存在独立比例时优先使用独立比例。
+func dramaUsesLabeledVideoScreen(video *VideoCapabilityConfig) bool {
+	if video == nil {
+		return false
+	}
+	if video.FixedScreenSpec != nil {
+		return true
+	}
+	if len(video.Ratios) > 0 {
+		return false
+	}
+	for _, label := range video.Resolutions {
+		if _, ok := dramaResolutionLabelRatio(label); ok {
+			return true
+		}
+	}
+	return false
+}
+
 // dramaVideoScreenFor 只按能力合同声明的取值换算；给不出时返回原因，不让上游按默认画幅（多为横屏）出片。
 // resolution 是作品指定的分辨率档位，为空时不发分辨率，由任务准入按模型默认补齐；模型没有这一档时返回原因，不悄悄降档。
 func dramaVideoScreenFor(video *VideoCapabilityConfig, ratio string, resolution string) dramaVideoScreen {
@@ -887,7 +905,7 @@ func dramaVideoScreenFor(video *VideoCapabilityConfig, ratio string, resolution 
 	if video == nil {
 		return dramaVideoScreen{Issue: "模型未声明视频能力"}
 	}
-	if video.FixedScreenSpec != nil {
+	if dramaUsesLabeledVideoScreen(video) {
 		return dramaLabeledVideoScreen(video, ratio, target, resolution)
 	}
 	if len(video.Ratios) == 0 {
@@ -967,6 +985,8 @@ func dramaResolutionLabelRatio(label string) (float64, bool) {
 		return 9.0 / 16.0, true
 	case strings.Contains(label, "横"):
 		return 16.0 / 9.0, true
+	case strings.Contains(label, "方形"):
+		return 1, true
 	}
 	return 0, false
 }
@@ -1011,14 +1031,14 @@ func (s *Service) dramaModelOption(choice DramaModelChoice, capability, label, p
 }
 
 // dramaVideoResolutionsFor 是作品可指定的视频分辨率档位与模型默认档位。用分辨率标签区分横竖的模型
-// （fixedScreenSpec，如 768p竖 / 768p横）按清晰度合并成一档（768p），横竖由作品画幅决定。
+// （如 768p竖 / 768p横）按清晰度合并成一档（768p），横竖由作品画幅决定。
 func dramaVideoResolutionsFor(video *VideoCapabilityConfig) ([]string, string) {
 	if video == nil {
 		return nil, ""
 	}
 	tierOf := func(label string) string {
 		label = strings.TrimSpace(label)
-		if video.FixedScreenSpec != nil {
+		if dramaUsesLabeledVideoScreen(video) {
 			if tier := dramaResolutionTier(label); tier != "" {
 				return tier + "p"
 			}

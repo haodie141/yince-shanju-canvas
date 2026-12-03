@@ -424,3 +424,41 @@ test("admin console tokens and shell stay isolated from the user workspace", asy
         expect(source).not.toContain("AppModal");
     }
 });
+
+test("admin user list keeps email column and adds phone column plus phone search", async () => {
+    const [columnsSource, panelSource, drawerSource] = await Promise.all([
+        Bun.file(new URL("../src/pages/admin/users/users-columns.tsx", import.meta.url)).text(),
+        Bun.file(new URL("../src/pages/admin/users/users-panel.tsx", import.meta.url)).text(),
+        Bun.file(new URL("../src/pages/admin/components/admin-user-detail-drawer.tsx", import.meta.url)).text(),
+    ]);
+    // 邮箱列保留，手机号是独立列；手机号按 +86 存储但列表展示时省略前缀。
+    expect(columnsSource).toContain('title: "邮箱"');
+    expect(columnsSource).toContain('{ key: "phone", label: "手机号" }');
+    expect(columnsSource).toContain('dataIndex: "phone"');
+    expect(columnsSource).toContain('phone.replace(/^\\+86/, "")');
+    expect(panelSource).toContain('placeholder="搜索用户名、名称、邮箱或手机号"');
+    expect(panelSource).toContain("admin-users-visible-columns-v3");
+    // 详情抽屉与列表保持一致：展示手机号，滚动宽度覆盖全部列。
+    expect(drawerSource).toContain('label: "手机号"');
+    expect(panelSource).toContain("scroll: { x: 1760 }");
+});
+
+test("更新日志只对管理员展示，开启更新公告后普通用户仍可见", async () => {
+    const [accountSource, footerSource] = await Promise.all([
+        Bun.file(new URL("../src/components/layout/workspace-account-menu.tsx", import.meta.url)).text(),
+        Bun.file(new URL("../src/components/layout/workspace-sidebar-footer.tsx", import.meta.url)).text(),
+    ]);
+    // 普通用户不再看到版本更新日志；管理员配置更新公告后仍对所有用户展示。
+    for (const raw of [accountSource, footerSource]) {
+        const source = compactSource(raw);
+        expect(source).toContain('user.role === "admin" || updates?.enabled');
+        expect(source).toContain("<AppChangelogButton");
+    }
+});
+
+test("默认模型下拉补充 modelKey 二级名称以区分同渠道同名模型", async () => {
+    const page = compactSource(await Bun.file(new URL("../src/pages/admin/settings/default-models-settings-page.tsx", import.meta.url)).text());
+    // 同一渠道可能挂多个 displayName 相同的模型，仅显示渠道 · 名称时无法区分。
+    expect(page).toContain("model.displayName !== model.modelKey");
+    expect(page).toContain("（${model.modelKey}）");
+});

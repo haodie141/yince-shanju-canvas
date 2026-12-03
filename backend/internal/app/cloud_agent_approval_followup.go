@@ -27,7 +27,7 @@ func cloudAgentApprovalFollowUpKey(runID, approvalID string) string {
 // cloudAgentApprovedCallPending 判断审批已批准，但被批准的调用还没执行、也还没提交媒体任务
 // 或启动批量生成。approvalID 为空时匹配当前任意审批。
 func cloudAgentApprovedCallPending(run *model.CloudAgentExecution, state *cloudAgentRuntime, approvalID string) bool {
-	if run == nil || state == nil || state.Approval == nil || state.Approval.Decision != "approve" || state.MediaTaskID != "" || cloudAgentMediaBatchActive(state) {
+	if run == nil || state == nil || state.Approval == nil || state.Approval.Decision != "approve" || state.MediaTaskID != "" || state.MergeTaskID != "" || cloudAgentMediaBatchActive(state) {
 		return false
 	}
 	if approvalID != "" && state.Approval.ID != approvalID {
@@ -126,7 +126,7 @@ func (s *Service) continueApprovedCloudAgentCall(userID, id, approvalID string) 
 			if err != nil {
 				return err
 			}
-			mediaTaskID = state.MediaTaskID
+			mediaTaskID = firstNonEmpty(state.MediaTaskID, state.MergeTaskID)
 			batchActive = cloudAgentMediaBatchActive(&state)
 			break
 		}

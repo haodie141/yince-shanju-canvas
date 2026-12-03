@@ -2,6 +2,13 @@ import type { CanvasNodeData, CanvasNodeMetadata } from "@/types/canvas";
 import type { GenerationTask } from "@/services/api/task-center";
 import { batchOutputResultPending } from "@/lib/canvas/canvas-batch-references";
 
+/** 已有成片的节点可能仍保留旧的排队状态，只在同一任务确认成功后修复。 */
+export function reconcileCompletedCanvasTask(node: CanvasNodeData, task: Pick<GenerationTask, "id" | "status">): CanvasNodeData {
+    const metadata = node.metadata;
+    if (task.status !== "succeeded" || metadata?.taskId !== task.id || metadata.status !== "success" || !metadata.content || !["queued", "running"].includes(metadata.taskStatus || "")) return node;
+    return { ...node, metadata: { ...metadata, taskStatus: "succeeded" } };
+}
+
 /** 上游成功不能把旧提取图或尚未验收的去背景结果标成完成。 */
 export function canvasTaskBindingStatus(node: CanvasNodeData, task: Pick<GenerationTask, "id" | "status">): CanvasNodeMetadata["status"] {
     const extraction = node.metadata?.layerExtraction;

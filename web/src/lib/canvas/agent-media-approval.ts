@@ -16,6 +16,8 @@ export function agentMediaSettings(value: AgentMediaSettings): AgentMediaSetting
         logicalModelId: value.logicalModelId,
         channelId: value.channelId,
         channelModelKey: value.channelModelKey,
+        ...(value.imageModels?.length ? { imageModels: value.imageModels } : {}),
+        ...(value.batchItems?.length ? { batchItems: value.batchItems } : {}),
         size: value.size,
         imageResolution: value.imageResolution,
         imageParameters: value.imageParameters,

@@ -101,6 +101,34 @@ describe("approval media settings sent back to the backend", () => {
         expect(settings.quality).toBe("high");
         expect(settings.channelModelKey).toBe("gpt-image-2");
     });
+
+    it("keeps multi-model image selections when narrowing approval settings", () => {
+        const imageModels = [
+            { channelId: "platform", channelModelKey: "gpt-image-2", count: 3 },
+            { logicalModelId: "logical-image-b", count: 2 },
+        ];
+        const settings = agentMediaSettings({ channelId: "platform", channelModelKey: "gpt-image-2", imageModels, size: "1024x1024", quality: "high" });
+        expect(settings.imageModels).toEqual(imageModels);
+        expect(JSON.stringify(settings)).not.toContain("prompt");
+    });
+
+    it("keeps per-item batch generation modes for batch image approvals", () => {
+        const batchItems = [
+            { nodeId: "character", mode: "batch" as const },
+            { nodeId: "scene", mode: "single" as const },
+        ];
+        const settings = agentMediaSettings({
+            channelId: "platform",
+            channelModelKey: "gpt-image-2",
+            imageModels: [{ channelId: "platform", channelModelKey: "gpt-image-2", count: 2 }],
+            batchItems,
+            size: "1024x1024",
+            quality: "high",
+        });
+        expect(settings.batchItems).toEqual(batchItems);
+        expect(settings.imageModels).toHaveLength(1);
+        expect(JSON.stringify(settings)).not.toContain("prompt");
+    });
 });
 
 describe("approval target already generating on the canvas", () => {

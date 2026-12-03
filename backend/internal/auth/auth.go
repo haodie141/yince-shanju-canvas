@@ -178,9 +178,9 @@ func (s *Service) Register(req RegisterRequest) (*AuthSessionResult, error) {
 	}
 	var verifiedCode *model.EmailVerificationCode
 	var verification *model.AuthVerification
-	phone := ""
+	var registration registrationSettingValue
 	if count > 0 {
-		_, registration, err := s.readRegistrationSetting()
+		_, registration, err = s.readRegistrationSetting()
 		if err != nil {
 			return nil, err
 		}
@@ -195,6 +195,19 @@ func (s *Service) Register(req RegisterRequest) (*AuthSessionResult, error) {
 				return nil, err
 			}
 		}
+	}
+	if generateUsername {
+		if username, err = s.usernameFromEmail(email); err != nil {
+			return nil, err
+		}
+	}
+	// 用户名冲突先于验证码和联系方式校验返回：重名 + 新手机号/邮箱的注册请求
+	// 不应被「该邮箱或手机号已被使用」或「请先获取本次注册验证码」掩盖真实原因。
+	if err := s.usernameAvailable(username); err != nil {
+		return nil, err
+	}
+	phone := ""
+	if count > 0 {
 		if req.Ticket != "" {
 			verification, err = s.verifyTicket("register", VerificationConfirm{Ticket: req.Ticket, EmailCode: req.EmailCode, SMSCode: req.SMSCode})
 			if err != nil {
@@ -225,17 +238,7 @@ func (s *Service) Register(req RegisterRequest) (*AuthSessionResult, error) {
 			}
 		}
 	}
-	if generateUsername {
-		if username, err = s.usernameFromEmail(email); err != nil {
-			return nil, err
-		}
-	}
 	displayName := NormalizeDisplayName(req.DisplayName, username)
-	if _, err := s.repo.UserByUsername(username); err == nil {
-		return nil, kernel.BadAuthRequest("用户名已存在")
-	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, err
-	}
 	if email != "" {
 		if err := s.repo.CheckEmailAvailable(email, ""); err != nil {
 			return nil, err
@@ -301,6 +304,10 @@ func (s *Service) LoginRateLimitSubject(account string) (string, error) {
 	account = strings.TrimSpace(account)
 	user, err := s.repo.UserByAccount(account)
 	if errors.Is(err, gorm.ErrRecordNotFound) {
+		// 未注册手机号合并 +86 与省略前缀的写法，避免同一号码换写法绕过账号级限流。
+		if phone := kernel.MainlandPhoneE164(account); phone != "" {
+			return "input:" + phone, nil
+		}
 		return "input:" + strings.ToLower(account), nil
 	}
 	if err != nil {
@@ -326,7 +333,7 @@ func (s *Service) Login(req LoginRequest) (result *AuthSessionResult, err error)
 					return nil, err
 				}
 			}
-			return nil, kernel.Unauthorized("用户名、邮箱或密码不正确")
+			return nil, kernel.Unauthorized("用户名、邮箱、手机号或密码不正确")
 		}
 		return nil, err
 	}
@@ -335,7 +342,7 @@ func (s *Service) Login(req LoginRequest) (result *AuthSessionResult, err error)
 		return nil, kernel.Forbidden("该账号已被禁用")
 	}
 	if !verifyPassword(req.Password, user.PasswordHash) {
-		return nil, kernel.Unauthorized("用户名、邮箱或密码不正确")
+		return nil, kernel.Unauthorized("用户名、邮箱、手机号或密码不正确")
 	}
 	now := time.Now()
 	user.LastLoginAt = &now
@@ -363,6 +370,10 @@ func (s *Service) accountNotRegistered(account string) error {
 		}
 	}
 	kind := "username"
+	// 手机号只用于密码登录，不进入用户名注册流程；未知号码保持通用登录失败提示。
+	if kernel.MainlandPhoneE164(account) != "" {
+		return nil
+	}
 	if strings.Contains(account, "@") {
 		if ValidateEmail(NormalizeEmail(account)) != nil {
 			return nil

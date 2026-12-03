@@ -380,8 +380,12 @@ func cloudAgentCanvasStateSelected(repo *repository.Repository, userID, canvasID
 		}
 		fromIncluded := included[stringValue(edge["fromNodeId"])]
 		toIncluded := included[stringValue(edge["toNodeId"])]
-		if (selectedMode && fromIncluded && toIncluded) || (!selectedMode && (fromIncluded || toIncluded)) {
+		orphan := nodeByID[stringValue(edge["fromNodeId"])] == nil || nodeByID[stringValue(edge["toNodeId"])] == nil
+		if (selectedMode && ((fromIncluded && toIncluded) || (orphan && (fromIncluded || toIncluded)))) || (!selectedMode && (fromIncluded || toIncluded || (len(ids) == 0 && orphan))) {
 			item := map[string]any{"id": edge["id"], "fromNodeId": edge["fromNodeId"], "toNodeId": edge["toNodeId"]}
+			if orphan {
+				item["orphan"] = true
+			}
 			body, _ := json.Marshal(item)
 			if pageBytes+len(body) > cloudAgentReadPageBytes {
 				nextConnection = index

@@ -101,7 +101,7 @@ export function CanvasImageLayerControls({ node }: { node: CanvasNodeData }) {
                 type="button"
                 title={t("canvasB.imageLayers.manageLayers")}
                 aria-label={t("canvasB.imageLayers.manageLayers")}
-                className="grid size-6 place-items-center rounded bg-black/60 text-white"
+                className="grid size-6 place-items-center rounded-md border border-border bg-popover text-popover-foreground shadow-md transition-colors hover:bg-surface-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
                 onPointerDown={(event) => event.stopPropagation()}
                 onMouseDown={(event) => event.stopPropagation()}
                 onClick={(event) => event.stopPropagation()}

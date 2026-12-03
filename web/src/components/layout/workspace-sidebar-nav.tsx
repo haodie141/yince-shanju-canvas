@@ -1,7 +1,7 @@
-import { Popover } from "antd";
-import { ChevronRight, CircleUserRound, History as HistoryIcon, Image as ImageIcon, PanelLeftClose, PanelLeftOpen, ShoppingBag, Video } from "lucide-react";
+import { App, Popover } from "antd";
+import { ArrowLeft, ChevronRight, CircleUserRound, History as HistoryIcon, Image as ImageIcon, PanelLeftClose, PanelLeftOpen, ShoppingBag, Video } from "lucide-react";
 import { LayoutGroup, motion, useReducedMotion } from "motion/react";
-import { useEffect, useMemo, useRef, useState, type ComponentType, type CSSProperties } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type CSSProperties } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
@@ -18,6 +18,7 @@ import { cn } from "@/lib/utils";
 import { preloadWorkspaceRoute } from "@/lib/workspace-route-modules";
 import { useUserStore, type FeatureAvailability } from "@/stores/use-user-store";
 import { useAppearanceStore } from "@/stores/use-appearance-store";
+import { readCreationConversationNavigation, readCreationConversationSnapshot, subscribeCreationConversationSnapshot } from "@/services/creation-conversation-snapshot";
 import { WorkspaceAccountCard } from "./workspace-account-card";
 import { WorkspaceSidebarCheckin } from "./workspace-sidebar-checkin";
 import { WorkspaceSidebarStorageMeter } from "./workspace-sidebar-storage-meter";
@@ -186,6 +187,14 @@ function NavItem({
 }) {
     const { t } = useTranslation();
     const isActive = activeId === item.id || (item.id === "settings" && activeId.startsWith("settings:"));
+    const { message: toast } = App.useApp();
+    const userId = useUserStore((state) => state.user?.id || "");
+    const readNavigation = useCallback(() => readCreationConversationNavigation(userId), [userId]);
+    const readConversations = useCallback(() => readCreationConversationSnapshot(userId), [userId]);
+    const navigation = useSyncExternalStore(subscribeCreationConversationSnapshot, readNavigation, readNavigation);
+    const conversations = useSyncExternalStore(subscribeCreationConversationSnapshot, readConversations, readConversations);
+    const homeHasConversation = item.id === "home" && isActive && Boolean(conversations?.find((conversation) => conversation.id === navigation?.activeId)?.messages.length);
+    const homeCanSelect = !isActive || Boolean(navigation?.canSelect);
     const hasChildren = Boolean(item.children?.length);
     const [isOpen, setIsOpen] = useState(false);
     const reducedMotion = useReducedMotion();
@@ -243,10 +252,10 @@ function NavItem({
     };
 
     // 局部 const：闭包内 TS 保留窄化，供 preload 回调使用。
-    const linkTo = item.to;
+    const linkTo = item.id === "home" && (!isActive || homeHasConversation) ? "/?conversation=new" : item.to;
 
     return (
-        <div className="flex w-full flex-col">
+        <div className="relative flex w-full flex-col">
             {linkTo ? (
                 <Link
                     to={linkTo}
@@ -256,7 +265,14 @@ function NavItem({
                     style={rowStyle}
                     aria-label={collapsed ? item.title : undefined}
                     title={collapsed ? item.title : undefined}
-                    onClick={handleClick}
+                    onClick={(event) => {
+                        if (item.id === "home" && homeHasConversation && !homeCanSelect) {
+                            event.preventDefault();
+                            toast.info(t("nav.sidebar.switchUnavailable"));
+                            return;
+                        }
+                        handleClick();
+                    }}
                     onFocus={() => preloadWorkspaceRoute(linkTo)}
                     onPointerDown={() => preloadWorkspaceRoute(linkTo)}
                     onPointerEnter={() => preloadWorkspaceRoute(linkTo)}
@@ -279,6 +295,14 @@ function NavItem({
                     {rowContent}
                 </button>
             )}
+
+            {homeHasConversation && !collapsed ? (
+                <Link to="/?conversation=new" aria-label={t("nav.sidebar.returnCreationHome", { defaultValue: "返回创作首页" })} title={homeCanSelect ? t("nav.sidebar.returnCreationHome", { defaultValue: "返回创作首页" }) : t("nav.sidebar.switchUnavailable")}
+                    className="absolute right-2 top-1/2 z-10 flex size-8 -translate-y-1/2 items-center justify-center rounded-lg text-foreground/55 transition-colors hover:bg-black/5 hover:text-foreground dark:hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
+                    onClick={(event) => { if (!homeCanSelect) { event.preventDefault(); toast.info(t("nav.sidebar.switchUnavailable")); } else onSelect(item.id); }}>
+                    <ArrowLeft className="size-4" aria-hidden />
+                </Link>
+            ) : null}
 
             {hasChildren && !collapsed ? (
                 <div className={cn("grid transition-[grid-template-rows,opacity] duration-200 ease-in-out", isOpen ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0")}>

@@ -68,6 +68,9 @@ func (s *Service) TestAdminChannelModel(ctx context.Context, actor *model.User, 
 		}
 		videoProfile = profile.Video
 		videoRatio, videoResolution = videoTestDefaults(videoProfile)
+		if videoProfile != nil && videoProfile.References.MinImages > 0 {
+			return nil, BadAuthRequest("此模型需要参考图片，后台快速测试暂不支持添加参考图；请在画布中添加参考图后测试。")
+		}
 	}
 	videoSecondsValue := videoTestSeconds(videoProfile)
 	videoSeconds := strconv.Itoa(videoSecondsValue)

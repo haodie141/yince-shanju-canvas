@@ -452,6 +452,11 @@ func (s *Service) executeCloudAgentRuntimeTool(ctx context.Context, userID, runI
 			// 批次在后台执行：像审批一样暂停 Pi 会话，结束后由执行器写入回执并续跑。
 			return map[string]any{"pause": true, "approvalId": batch.ID, "content": cloudAgentPiMediaBatchPauseText}, nil
 		}
+		if state.MergeTaskID != "" {
+			if _, err := s.waitCloudAgentTask(ctx, state.MergeTaskID); err != nil && ctx.Err() != nil { return nil, ctx.Err() }
+			if err := s.settleCloudAgentMergeVideos(userID, runID); err != nil { return nil, err }
+			continue
+		}
 		if state.MediaTaskID == "" {
 			return nil, fmt.Errorf("tool %s produced no result", call.Function.Name)
 		}
@@ -462,6 +467,21 @@ func (s *Service) executeCloudAgentRuntimeTool(ctx context.Context, userID, runI
 			return nil, err
 		}
 	}
+}
+
+func (s *Service) settleCloudAgentMergeVideos(userID, runID string) error {
+	for attempt := 0; attempt < 8; attempt++ {
+		latest, err := s.repo.CloudAgent(userID, runID)
+		if err != nil { return err }
+		if cloudAgentRunTerminal(latest.Status) { return nil }
+		state, err := cloudAgentDecode(latest)
+		if err != nil { return err }
+		if state.MergeTaskID == "" || state.CallIndex >= len(state.Calls) { return nil }
+		err = s.advanceCloudAgentMergeVideos(latest, &state, state.Calls[state.CallIndex])
+		if !errors.Is(err, repository.ErrCreationConflict) { return err }
+		time.Sleep(time.Duration(attempt+1) * 20 * time.Millisecond)
+	}
+	return repository.ErrCreationConflict
 }
 
 func cloudAgentToolCallsEquivalent(expected, received cloudAgentCall) bool {

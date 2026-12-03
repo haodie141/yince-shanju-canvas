@@ -1,4 +1,5 @@
 import { canonicalize } from "json-canonicalize";
+import { sha256Hex } from "@/lib/sha256";
 import type { CanvasProject } from "@/stores/canvas/use-canvas-store";
 
 // These fields describe local viewing / synchronization, not an edit to the document.
@@ -65,11 +66,6 @@ function sameContentReferences(a: ContentSnapshot, b: ContentSnapshot) {
 }
 
 async function hashContent(content: ContentSnapshot) {
-    const serialized = canonicalize(content);
-    // LAN HTTP deployments may lack Web Crypto. Keep an exact baseline there;
-    // a lossy checksum could incorrectly discard an unsaved draft during login.
-    if (!globalThis.crypto?.subtle) return `json:${serialized}`;
-    const bytes = new TextEncoder().encode(serialized);
-    const digest = await crypto.subtle.digest("SHA-256", bytes);
-    return Array.from(new Uint8Array(digest), (value) => value.toString(16).padStart(2, "0")).join("");
+    // HTTP 内网部署没有 Web Crypto；统一走同一 SHA-256 实现，内容哈希在任何入口下都可比较。
+    return sha256Hex(canonicalize(content));
 }

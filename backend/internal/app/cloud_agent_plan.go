@@ -231,6 +231,37 @@ func cloudAgentAskUser(call cloudAgentCall, states ...*cloudAgentRuntime) (any, 
 	if err := decodeCloudAgentJSONObject(call.Function.Arguments, &args); err != nil {
 		return nil, BadAuthRequest("工具参数必须是只含支持字段的JSON对象")
 	}
+	clean := cloudAgentModelDisplayCleaner(state)
+	args.Question = clean(args.Question)
+	for i := range args.Options {
+		args.Options[i].Label = clean(args.Options[i].Label)
+		args.Options[i].Detail = clean(args.Options[i].Detail)
+	}
+	for i := range args.Fields {
+		field := &args.Fields[i]
+		field.Title, field.Section, field.Placeholder = clean(field.Title), clean(field.Section), clean(field.Placeholder)
+		labels := map[string]string{}
+		for j := range field.Options {
+			oldLabel := field.Options[j].Label
+			field.Options[j].Label = clean(field.Options[j].Label)
+			field.Options[j].Detail = clean(field.Options[j].Detail)
+			if field.Options[j].ID == "" && oldLabel != field.Options[j].Label {
+				labels[oldLabel] = field.Options[j].Label
+			}
+		}
+		var value string
+		var values []string
+		if json.Unmarshal(field.DefaultValue, &value) == nil && labels[value] != "" {
+			field.DefaultValue, _ = json.Marshal(labels[value])
+		} else if json.Unmarshal(field.DefaultValue, &values) == nil {
+			for j, value := range values {
+				if labels[value] != "" {
+					values[j] = labels[value]
+				}
+			}
+			field.DefaultValue, _ = json.Marshal(values)
+		}
+	}
 	question := strings.TrimSpace(args.Question)
 	if question == "" {
 		return nil, BadAuthRequest("ask_user 必须给出 question：把要用户拍板的那一个问题一句话写清")
@@ -357,6 +388,66 @@ func cloudAgentAskUser(call cloudAgentCall, states ...*cloudAgentRuntime) (any, 
 		state.PendingConfirmationFingerprint = fingerprint
 	}
 	return payload, nil
+}
+
+// 只替换本轮模型目录中明确出现过的模型标识，保留选项 ID 和默认值供续轮使用。
+func cloudAgentModelDisplayNames(state *cloudAgentRuntime) map[string]string {
+	names := map[string]string{}
+	if state != nil {
+		for key, name := range state.ModelDisplayNames {
+			names[key] = name
+		}
+		for _, event := range state.Events {
+			if event.Type != "tool_completed" || stringValue(event.Payload["toolName"]) != "model_list" {
+				continue
+			}
+			result, _ := event.Payload["result"].(map[string]any)
+			for _, item := range creationMaps(result["models"]) {
+				selection, _ := item["selection"].(map[string]any)
+				key := stringValue(selection["channelModelKey"])
+				name := firstNonEmpty(stringValue(item["displayName"]), stringValue(item["name"]))
+				if key != "" && name != "" && key != name && names[key] == "" {
+					names[key] = name
+				}
+			}
+		}
+	}
+	return names
+}
+
+func cloudAgentModelDisplayCleaner(state *cloudAgentRuntime) func(string) string {
+	names := cloudAgentModelDisplayNames(state)
+	keys := make([]string, 0, len(names))
+	for key := range names {
+		keys = append(keys, key)
+	}
+	sort.Slice(keys, func(i, j int) bool { return len(keys[i]) > len(keys[j]) })
+	return func(text string) string {
+		for _, key := range keys {
+			text = strings.ReplaceAll(text, "（"+key+"）", "")
+			text = strings.ReplaceAll(text, "("+key+")", "")
+			text = strings.ReplaceAll(text, key, names[key])
+		}
+		return text
+	}
+}
+
+// A stream may end in the middle of a model key. Withhold that suffix until
+// it either matches a complete key or can no longer be part of one.
+func cloudAgentSafeModelStreamText(state *cloudAgentRuntime, text string) string {
+	names := cloudAgentModelDisplayNames(state)
+	hold := 0
+	for key := range names {
+		for n := 1; n < len(key) && n <= len(text); n++ {
+			if strings.HasSuffix(text, key[:n]) && n > hold {
+				hold = n
+			}
+		}
+	}
+	if hold > 0 {
+		text = text[:len(text)-hold]
+	}
+	return cloudAgentModelDisplayCleaner(state)(text)
 }
 
 // skipRemainingCloudAgentCalls 结束本批剩余调用（ask_user 之后本轮不再继续执行）。

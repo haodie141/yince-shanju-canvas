@@ -124,7 +124,7 @@ func cloudAgentAllToolSchemas() []map[string]any {
 		map[string]any{"items": map[string]any{"type": "array", "maxItems": 20, "items": map[string]any{"type": "object", "properties": map[string]any{"id": str("短标识，如 1"), "title": str("这一项要做什么"), "status": map[string]any{"type": "string", "enum": []string{"pending", "doing", "done"}}}, "required": []string{"id", "title", "status"}, "additionalProperties": false}}},
 		"items")
 	add("ask_user",
-		"创作目标仍有未解决且会实质改变结果的选择时才调用。本轮只问一次：单项用 options，多项相关偏好用 fields 合并为可编辑紧凑表单（最多16项，可用 section 分组，一次问完），并给出推荐值；长流程开工前的问卷设 recordDecision=true，用户提交后画布会生成「决策确认单」；模型等低频项可选并默认自动推荐。用户已明确方向、授权自主决定或说“按推荐/直接开始”时不问；不要把无依据的猜测当作安全默认。本轮就此收尾，用户提交后自动续轮；服务端最多允许 2 轮确认。",
+		"创作目标仍有未解决且会实质改变结果的选择时才调用。本轮只问一次：单项用 options，多项相关偏好用 fields 合并为可编辑紧凑表单（最多16项，可用 section 分组，一次问完），并给出推荐值；模型选项只展示 model_list 的 displayName 或 name，不展示模型标识、接口或供应商信息。长流程开工前的问卷设 recordDecision=true，用户提交后画布会生成「决策确认单」；模型等低频项可选并默认自动推荐。用户已明确方向、授权自主决定或说“按推荐/直接开始”时不问；不要把无依据的猜测当作安全默认。本轮就此收尾，用户提交后自动续轮；服务端最多允许 2 轮确认。",
 		map[string]any{
 			"question":   str("要用户确认的主题，一句话说清"),
 			"questionId": str("可选的稳定问题标识"),
@@ -171,6 +171,7 @@ func cloudAgentAllToolSchemas() []map[string]any {
 	addTyped("canvas_read_storyboard", "分页读取分镜脚本的结构化镜头行，返回 rowId。update/remove 必须使用最新 rowId、snapshotHash，不要猜ID或复制整表。", agenttool.SchemaFor[agenttool.StoryboardReadArgs]())
 	addTyped("image_text_detect", "读取画布中的图片节点并准备文字识别请求。只读，不修改画布、不提交生成任务；返回安全的图片引用与固定 JSON 输出格式，后续文字编辑必须把原图作为参考图并走现有图片生成审批。", agenttool.SchemaFor[agenttool.ImageNodeArgs]())
 	add("canvas_extract_video_tail", "从当前画布已保存的视频节点提取最后一帧，创建可继续作为图片参考的画布节点；不调用生成模型、不扣生成积分。先读取画布确定视频节点，结果返回新图片节点ID。按画布权限执行，不能提取未就绪或其他用户的视频。", map[string]any{"videoNodeId": str("当前画布的视频节点ID"), "imageNodeId": str("新图片节点ID，必须在画布中尚未使用")}, "videoNodeId", "imageNodeId")
+	add("canvas_merge_videos", "按 videoNodeIds 的顺序拼接当前画布的已就绪视频，保留声音，生成新视频节点；本地渲染不调用模型、不扣生成积分。先读取画布，必须由用户明确顺序；异步等待完成，不覆盖原视频。", map[string]any{"snapshotHash": str("最近一次读取的画布快照"), "videoNodeIds": map[string]any{"type": "array", "minItems": 2, "maxItems": 20, "items": str("视频节点ID，顺序即拼接顺序")}, "nodeId": str("新视频节点ID"), "title": str("成片标题")}, "snapshotHash", "videoNodeIds", "nodeId")
 	add("image_annotation_render", "根据图片节点尺寸和标注点生成透明 PNG 标注参考图。保存到当前用户的资源存储，不修改画布；返回当前运行的临时参考ID与有效期，作为编辑流程的第二参考图。", map[string]any{
 		"nodeId": str("真实图片节点ID"),
 		"annotations": map[string]any{"type": "array", "minItems": 1, "maxItems": 30, "items": map[string]any{
@@ -212,7 +213,7 @@ func cloudAgentAllToolSchemas() []map[string]any {
 		"size": str(cloudAgentMediaSizeDescription), "imageResolution": str("model_list 档位；未启用时省略"), "quality": str("模型支持的质量档位"), "snapshotHash": str("最近画布读取返回的 mediaSnapshotHash，可省略"), "nodeId": str("新的结果节点ID"), "title": str("结果节点名称"), "referenceNodeIds": map[string]any{"type": "array", "maxItems": 16, "items": str("源图片节点ID")},
 	}, "prompt", "nodeId", "title", "referenceNodeIds")
 	cloudAgentDeclareMediaModelSelection(tools[len(tools)-1], false)
-	add("model_list", "按 mode 和真实 referenceNodeIds 筛选当前模型、能力和价格；空列表不可生成。同条件复用，变化再查。复制 selection，不猜ID；规格默认交执行器解析。", map[string]any{"mode": map[string]any{"type": "string", "enum": cloudAgentGenerationModeNames()}, "referenceNodeIds": map[string]any{"type": "array", "maxItems": 16, "items": str("真实媒体参考节点ID；文生媒体传[]")}})
+	add("model_list", "按 mode 和真实 referenceNodeIds 筛选当前模型、能力和价格；结果仅代表当前条件，没列出不等于模型不存在。查图生或参考生时传真实参考节点；空列表不可生成。同条件复用，变化再查。复制 selection，不猜ID；对用户只显示 displayName，不显示模型标识。价格以积分为单位，向用户报具体金额前用相同参数调用 canvas_preflight，未核对时不要猜测。规格默认交执行器解析。", map[string]any{"mode": map[string]any{"type": "string", "enum": cloudAgentGenerationModeNames()}, "referenceNodeIds": map[string]any{"type": "array", "maxItems": 16, "items": str("真实媒体参考节点ID；文生媒体传[]")}})
 	add("canvas_create_storyboard", "创建带真实镜头行的结构化分镜脚本节点，写入前按权限模式进入现有画布审批。仅在多镜头、连续性、逐镜审查/生成或后续维护确有价值时使用；单画面快速试验优先轻量节点。必须提交结构化 rows，不能用普通 content 或 Markdown 伪装分镜。", map[string]any{
 		"snapshotHash": str("最近一次画布读取返回的 snapshotHash"),
 		"nodeId":       str("当前画布内新的稳定分镜节点ID"),
@@ -240,7 +241,7 @@ func cloudAgentAllToolSchemas() []map[string]any {
 		"globalPrompt": str("set_global_prompt 使用；非空时覆盖各任务提示词，空字符串清除全局提示词"),
 	}, "snapshotHash", "nodeId", "action")
 	opProperties := map[string]any{
-		"type":         map[string]any{"type": "string", "enum": []string{"add_node", "update_node", "connect_nodes"}, "description": "必填的操作类型；新增节点必须传 add_node，nodeType 不能代替本字段"},
+		"type":         map[string]any{"type": "string", "enum": []string{"add_node", "update_node", "connect_nodes", "delete_connection"}},
 		"id":           str("节点或连线唯一ID"),
 		"nodeType":     map[string]any{"type": "string", "enum": cloudAgentNodeTypeNames()},
 		"title":        str("标题；更新操作可选"),
@@ -262,9 +263,10 @@ func cloudAgentAllToolSchemas() []map[string]any {
 			{"properties": map[string]any{"type": map[string]any{"const": "add_node"}}, "required": []string{"nodeType"}},
 			{"properties": map[string]any{"type": map[string]any{"const": "update_node"}}, "required": []string{"patch"}},
 			{"properties": map[string]any{"type": map[string]any{"const": "connect_nodes"}}, "required": []string{"fromNodeId", "toNodeId"}},
+			{"properties": map[string]any{"type": map[string]any{"const": "delete_connection"}}},
 		},
 	}
-	add("canvas_apply_ops", "创建空白节点、编辑或连线；先读画布传 snapshotHash，生成用 generate_media。每次最多20项，禁止删除、任意 metadata 和媒体 URL。必填字段见 schema；add_node 可用 x/y，省略自动排位；update_node 按能力填 patch，可用 x/y 或视频首尾帧。镜头绑定示例：资产→分镜 {\"toHandleId\":\"row:<rowId>\"}；输出示例：分镜→图片/视频 {\"fromHandleId\":\"row:<rowId>\"}；rowId 取读取结果，不是镜头编号；整表用 storyboard:context。连线不改变已提交任务输入；来源须 canSource，目标须 canTarget 且接受来源 inputKind。批量排位用 canvas_arrange_nodes。", map[string]any{"snapshotHash": str("canvas_get_state返回的snapshotHash"), "ops": map[string]any{"type": "array", "maxItems": 20, "items": opItem}}, "snapshotHash", "ops")
+	add("canvas_apply_ops", "创建、编辑、连线；delete_connection 按连线 id 清理端点缺失的残留连线。先读画布传 snapshotHash，生成用 generate_media。最多20项；不支持删除节点或有效连线，不允许任意 metadata 和媒体 URL。add_node 可用 x/y；update_node 按能力填 patch。镜头绑定使用 row:<rowId> 或 storyboard:context。批量排位用 canvas_arrange_nodes。", map[string]any{"snapshotHash": str("canvas_get_state返回的snapshotHash"), "ops": map[string]any{"type": "array", "maxItems": 20, "items": opItem}}, "snapshotHash", "ops")
 	add("canvas_arrange_nodes", "整理节点位置：只改坐标，不改内容、不改/建连线、不增删；先读并传 snapshotHash。mode 默认 auto（有连线按依赖，否则按媒体类型分区）；groups 为横向分带（label 展示名，可覆盖组 mode）。省略 nodeIds 整理全部可整理节点（跳过锁定、容器、批次子节点、已归属背板）；align 对齐/等距，dryRun 仅预演；最多50节点；单节点用 update_node x/y。", map[string]any{
 		"snapshotHash": str("最近一次画布读取的 snapshotHash"),
 		"nodeIds":      map[string]any{"type": "array", "maxItems": cloudAgentArrangeMaxNodes, "items": str("节点ID；省略=全部可整理")},

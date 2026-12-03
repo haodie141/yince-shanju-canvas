@@ -1,12 +1,13 @@
 import { App, Button, Form, Input, Skeleton } from "antd";
 import { Switch } from "@/pages/admin/ui/controls";
-import { AlertTriangle, AppWindow, BadgeCheck, Check, ChevronDown, FileText, Globe2, KeyRound, LockKeyhole, Mail, MailCheck, PanelsTopLeft, RefreshCw, RotateCcw, Save, ShieldCheck, UserPlus, UsersRound } from "lucide-react";
+import { AlertTriangle, AppWindow, BadgeCheck, Check, ChevronDown, FileText, Globe2, KeyRound, LockKeyhole, Mail, MailCheck, PanelsTopLeft, RefreshCw, RotateCcw, Save, ShieldCheck, Smartphone, UserPlus, UsersRound } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { useBlocker } from "react-router";
+import { Link, useBlocker } from "react-router";
 
 import { cn } from "@/lib/utils";
 import { useAppearanceStore } from "@/stores/use-appearance-store";
 import { getAdminLinuxDOSetting, getAdminRegistrationSetting, updateAdminLinuxDOSetting, updateAdminRegistrationSetting, type LinuxDOSetting, type RegistrationSetting } from "@/services/api/wallet";
+import { getVerificationPolicy, saveVerificationPolicy, type VerificationPolicy } from "@/services/api/verification";
 import type { AuthLoginMode } from "@/services/api/auth";
 import { useAuthSettingsStore } from "@/stores/use-auth-settings-store";
 import { AdminStatusBadge, configuredSecretText, SettingsSectionCard } from "./admin-ui";
@@ -42,6 +43,9 @@ export default function AccessSettingsPanel() {
     const brandName = useAppearanceStore((state) => state.appearance.brandName) || "平台";
     const [linuxdo, setLinuxdo] = useState<LinuxDOSetting | null>(null);
     const [registration, setRegistration] = useState<RegistrationSetting | null>(null);
+    const [policy, setPolicy] = useState<VerificationPolicy | null>(null);
+    const [savingPolicy, setSavingPolicy] = useState<"" | keyof VerificationPolicy>("");
+    const [policyError, setPolicyError] = useState("");
     const [loading, setLoading] = useState(true);
     const [refreshing, setRefreshing] = useState(false);
     const [savingLinuxDO, setSavingLinuxDO] = useState(false);
@@ -68,10 +72,12 @@ export default function AccessSettingsPanel() {
             else setRefreshing(true);
             setLoadError("");
             try {
-                const [linuxdoData, registrationData] = await Promise.all([getAdminLinuxDOSetting(), getAdminRegistrationSetting()]);
+                const [linuxdoData, registrationData, policyData] = await Promise.all([getAdminLinuxDOSetting(), getAdminRegistrationSetting(), getVerificationPolicy()]);
                 if (requestVersion !== requestVersionRef.current) return;
                 setLinuxdo(linuxdoData.setting);
                 setRegistration(registrationData.setting);
+                setPolicy(policyData);
+                setPolicyError("");
                 setAgreementTitle(registrationData.setting.agreementTitle || "");
                 setAgreementContent(registrationData.setting.agreementContent || "");
                 setAgreementDirty(false);
@@ -308,7 +314,28 @@ export default function AccessSettingsPanel() {
         setSaveError("");
     };
 
-    if (loading && (!linuxdo || !registration)) {
+    const changePolicy = async (field: keyof VerificationPolicy, value: boolean) => {
+        if (!policy || savingPolicy) return;
+        let next: VerificationPolicy = { ...policy, [field]: value };
+        // 双验证与单验证注册互斥；开启一侧时由界面自动关闭另一侧，服务端仍会再次校验。
+        if (field === "smsAndEmailRegistration" && value) next = { ...next, smsRegistration: false, emailRegistration: false };
+        if ((field === "smsRegistration" || field === "emailRegistration") && value) next = { ...next, smsAndEmailRegistration: false };
+        setSavingPolicy(field);
+        setPolicyError("");
+        try {
+            const saved = await saveVerificationPolicy(next);
+            setPolicy(saved);
+            message.success("验证码登录注册策略已保存");
+        } catch (cause) {
+            const text = cause instanceof Error ? cause.message : "保存验证码登录注册策略失败";
+            setPolicyError(text);
+            message.error(text);
+        } finally {
+            setSavingPolicy("");
+        }
+    };
+
+    if (loading && (!linuxdo || !registration || !policy)) {
         return (
             <div className="admin-settings-stack admin-access-settings" aria-label="正在读取登录与注册配置" role="status">
                 <div className="admin-access-loading-card">
@@ -318,7 +345,7 @@ export default function AccessSettingsPanel() {
         );
     }
 
-    if (!linuxdo || !registration) {
+    if (!linuxdo || !registration || !policy) {
         return (
             <div className="admin-settings-stack admin-access-settings">
                 <div className="admin-access-load-error" role="alert">
@@ -336,6 +363,21 @@ export default function AccessSettingsPanel() {
             </div>
         );
     }
+
+    const verificationActiveCount = [policy.smsLogin, policy.emailLogin, policy.smsRegistration, policy.emailRegistration, policy.smsAndEmailRegistration].filter(Boolean).length;
+    const policyRow = (field: keyof VerificationPolicy, title: string, description: string, icon: ReactNode) => (
+        <div className="admin-access-registration-policy" key={field}>
+            <span className="admin-access-policy-icon">{icon}</span>
+            <div className="admin-access-policy-copy">
+                <div className="flex flex-wrap items-center gap-2">
+                    <strong>{title}</strong>
+                    <AdminStatusBadge label="切换即保存" tone="info" />
+                </div>
+                <p>{description}</p>
+            </div>
+            <Switch checked={policy[field]} loading={savingPolicy === field} disabled={refreshing || Boolean(savingPolicy)} onChange={(value) => void changePolicy(field, value)} aria-label={`${title}，切换后立即保存`} />
+        </div>
+    );
 
     return (
         <div className="admin-settings-stack admin-access-settings">
@@ -422,7 +464,7 @@ export default function AccessSettingsPanel() {
                                 <strong>注册必须通过验证码</strong>
                                 <AdminStatusBadge label="切换即保存" tone="info" />
                             </div>
-                            <p>开启时按登录注册策略验证邮箱或手机号（需先配置邮件服务）。关闭后填写的邮箱标记为“未验证”，不能用于邮箱验证码登录，用户可在账号设置中验证。注意：未验证邮箱同样会占用该地址，真实邮箱主人无法再用它注册。</p>
+                            <p>开启时按登录注册策略验证邮箱或手机号（需先配置短信渠道或邮件服务）。关闭后填写的邮箱标记为“未验证”，不能用于邮箱验证码登录，用户可在账号设置中验证。注意：未验证邮箱同样会占用该地址，真实邮箱主人无法再用它注册。</p>
                         </div>
                         <Switch
                             checked={registration.emailVerificationRequired !== false}
@@ -432,6 +474,36 @@ export default function AccessSettingsPanel() {
                             aria-label="注册必须通过验证码，切换后立即生效"
                         />
                     </div>
+                </SettingsSectionCard>
+            </div>
+
+            <div id="admin-access-verification" className="admin-settings-anchor">
+                <SettingsSectionCard
+                    className="admin-access-section"
+                    icon={<Smartphone className="size-4" aria-hidden="true" />}
+                    title="验证码登录与注册方式"
+                    description="短信依赖已启用的短信渠道与对应场景模板，邮件依赖邮件服务；未就绪的方式不会出现在前台，保存时只校验本次新开启的依赖。开启双验证会自动关闭短信、邮箱的单验证注册入口。"
+                    status={<AdminStatusBadge label={verificationActiveCount ? `${verificationActiveCount} 项已开启` : "未开启"} tone={verificationActiveCount ? "success" : "neutral"} />}
+                    footer={
+                        <div className="admin-access-footer-note">
+                            <Smartphone className="size-4" aria-hidden="true" />
+                            <span>
+                                短信渠道与场景模板在 <Link to="/admin/settings/sms">短信服务</Link> 配置；短信注册还需要上方「注册必须通过验证码」保持开启。
+                            </span>
+                        </div>
+                    }
+                >
+                    {policyRow("smsLogin", "短信验证码登录", "登录页显示短信入口；只对已验证手机号的账号发送验证码，未知号码不会自动注册。", <Smartphone className="size-5" aria-hidden="true" />)}
+                    {policyRow("emailLogin", "邮件验证码登录", "登录页显示邮件入口；需要邮件服务已启用并通过配置。", <Mail className="size-5" aria-hidden="true" />)}
+                    {policyRow("smsRegistration", "短信验证码注册", "注册补充步骤提供手机验证；与「短信＋邮箱注册」互斥。", <UserPlus className="size-5" aria-hidden="true" />)}
+                    {policyRow("emailRegistration", "邮件验证码注册", "注册补充步骤提供邮箱验证；与「短信＋邮箱注册」互斥。", <MailCheck className="size-5" aria-hidden="true" />)}
+                    {policyRow("smsAndEmailRegistration", "短信＋邮箱双重验证注册", "注册时必须同时完成短信与邮箱验证；开启后上面两个单验证注册入口自动关闭。", <ShieldCheck className="size-5" aria-hidden="true" />)}
+                    {policyError ? (
+                        <div className="admin-access-inline-alert" role="alert">
+                            <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
+                            <span>{policyError}</span>
+                        </div>
+                    ) : null}
                 </SettingsSectionCard>
             </div>
 

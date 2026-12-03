@@ -577,11 +577,19 @@ func (s *Service) advanceCloudAgentTool(run *model.CloudAgentExecution, state *c
 	if allowed && call.Function.Name == agenttool.GenerateMediaBatch && state.Approval != nil && state.Approval.Decision == "approve" {
 		return s.startCloudAgentMediaBatch(run, state, call)
 	}
+	if allowed && call.Function.Name == agenttool.GenerateMedia && state.Approval != nil && state.Approval.Decision == "approve" &&
+		state.MediaBatch != nil && state.MediaBatch.ID == state.Approval.ID && state.MediaBatch.CallID == call.ID && state.MediaBatch.Phase == cloudAgentMediaBatchPhaseApproval {
+		// 单条生图审批里选择了多模型/多张：按已登记的拆单批次走并发执行器。
+		return s.startCloudAgentMediaBatch(run, state, call)
+	}
 	if allowed && (cloudAgentMediaTool(call.Function.Name)) && state.Approval != nil && state.Approval.Decision == "approve" {
 		return s.advanceCloudAgentMedia(run, state, cloudAgentMediaCall(call))
 	}
 	if allowed && call.Function.Name == agenttool.MediaBatchControl {
 		return s.advanceCloudAgentMediaBatchControl(run, state, call)
+	}
+	if allowed && call.Function.Name == agenttool.CanvasMergeVideos {
+		return s.advanceCloudAgentMergeVideos(run, state, call)
 	}
 	policy, err := s.RuntimePolicy()
 	if err != nil {

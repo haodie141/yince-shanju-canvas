@@ -88,17 +88,15 @@ func PluginID(provider string) string {
 	return ""
 }
 
-var phonePattern = regexp.MustCompile(`^1[3-9][0-9]{9}$`)
 var paramPattern = regexp.MustCompile(`^[a-zA-Z0-9_]{1,40}$`)
 var safeCode = regexp.MustCompile(`^[a-zA-Z0-9_.:-]{1,160}$`)
 
 func NormalizePhone(value string) (string, error) {
-	value = strings.TrimSpace(value)
-	value = strings.TrimPrefix(value, "+86")
-	if !phonePattern.MatchString(value) {
+	phone := kernel.MainlandPhoneE164(value)
+	if phone == "" {
 		return "", kernel.BadAuthRequest("请输入中国大陆手机号（支持 +86）")
 	}
-	return "+86" + value, nil
+	return phone, nil
 }
 func (s *Service) ready(provider string) (bool, error) {
 	if PluginID(provider) == "" || s.pluginEnabled == nil {

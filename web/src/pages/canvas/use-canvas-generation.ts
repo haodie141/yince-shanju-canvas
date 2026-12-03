@@ -6,7 +6,7 @@ import { App } from "antd";
 import { applyGenerationTaskResultToNodes, generationTaskCanReloadResource, generationTaskNodeId, generationTaskOutputsApplied, shouldRecoverCanvasImageOutputs } from "@/lib/canvas/canvas-generation-task-sync";
 import { commitCanvasGenerationResult } from "@/lib/canvas/canvas-generation-result";
 import { reconcileImageBatchRoot } from "@/lib/canvas/canvas-image-batch-retry";
-import { canvasTaskBindingStatus, markCanvasTaskRecoveryUnconfirmed } from "@/lib/canvas/canvas-task-state";
+import { canvasTaskBindingStatus, markCanvasTaskRecoveryUnconfirmed, reconcileCompletedCanvasTask } from "@/lib/canvas/canvas-task-state";
 import { applyCanvasGenerationTaskNodeEffect, CanvasGenerationDurableAckError, isCanvasGenerationDurableAckError } from "@/services/canvas-generation-consumer";
 import { consumeGenerationTaskNode, ensureCanvasNodeAsset, isGenerationOutputAssetDeletedError, retryCanvasAssetSyncAfterRateLimit, subscribeCanvasProjectAssetLinkFailures } from "@/services/project-asset-sync";
 import { listGenerationTasks, listTaskLogs, queryGenerationTask, subscribeGenerationTasks, type GenerationTask, type TaskLog } from "@/services/api/task-center";
@@ -215,6 +215,18 @@ export function useCanvasGeneration({ projectId, domainProjectId, projectLoaded,
     const [taskDetail, setTaskDetail] = useState<GenerationTask | null>(null);
     const [taskDetailLogs, setTaskDetailLogs] = useState<TaskLog[]>([]);
     const [taskDetailLoading, setTaskDetailLoading] = useState(false);
+
+    const inconsistentTaskIds = [...new Set(nodes.flatMap((node) => node.metadata?.status === "success" && node.metadata.content && node.metadata.taskId && ["queued", "running"].includes(node.metadata.taskStatus || "") ? [node.metadata.taskId] : []))].sort().join(",");
+    useEffect(() => {
+        if (!projectLoaded || !inconsistentTaskIds) return;
+        return subscribeGenerationTasks(inconsistentTaskIds.split(","), (task) => {
+            if (task.status !== "succeeded" || (task.projectId && task.projectId !== projectId)) return;
+            setNodes((current) => {
+                const next = current.map((node) => reconcileCompletedCanvasTask(node, task));
+                return next.some((node, index) => node !== current[index]) ? next : current;
+            });
+        });
+    }, [inconsistentTaskIds, projectId, projectLoaded, setNodes]);
 
     const startGenerationRequest = useCallback((targetNodeId: string, originNodeId: string, runningId = originNodeId, controller = new AbortController()) => {
         const previous = generationRequestsRef.current.get(targetNodeId);

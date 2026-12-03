@@ -36,6 +36,11 @@ func MaskLoginAccount(account string) string {
 		}
 		return string([]rune(account[:at])[:1]) + "***" + account[at:]
 	}
+	// 大陆手机号按 11 位号码脱敏，去掉 +86 国家码，避免日志出现 861****5678 这类难读的值。
+	if phone := kernel.MainlandPhoneE164(account); phone != "" {
+		phone = strings.TrimPrefix(phone, "+86")
+		return phone[:3] + "****" + phone[7:]
+	}
 	digits := strings.TrimPrefix(account, "+")
 	if len(digits) >= 8 && strings.Trim(digits, "0123456789") == "" {
 		return digits[:3] + "****" + digits[len(digits)-4:]

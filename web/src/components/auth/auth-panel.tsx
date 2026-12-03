@@ -8,6 +8,7 @@ import { useAppearanceStore } from "@/stores/use-appearance-store";
 import { useThemePack } from "@/themes/use-theme-pack";
 import { AuthLoginForm } from "./auth-login-form";
 import { AuthRecoveryForm } from "./auth-recovery-form";
+import { AuthRegisterForm } from "./auth-register-form";
 import "./auth-panel.css";
 
 export type AuthPanelProps = {
@@ -19,16 +20,15 @@ export type AuthPanelProps = {
     variant: "page" | "dialog";
 };
 
-/** 登录注册一体表单与找回密码的共用面板。导航方式由外层决定：独立页面改路由，弹窗只切换视图。 */
+/** 登录、注册与找回密码的共用面板。导航方式由外层决定：独立页面改路由，弹窗只切换视图。 */
 export function AuthPanel({ view, onViewChange, next, onAuthenticated, variant }: AuthPanelProps) {
     const { t } = useTranslation();
     const titleId = useId();
     const brand = useAppearanceStore((state) => state.appearance.brandName) || t("auth.register.platform");
     const { settings, failed, reload } = useAuthSettings();
-    // 登录与注册是同一个表单；/register 仍保留给推广链接，打开的也是一体表单。
     const themeLoginTitle = useThemePack()?.copy?.loginTitle;
-    const title = view === "recovery" ? t("auth.panel.recoveryTitle") : themeLoginTitle || t("auth.panel.loginTitle", { brand });
-    const formProps = { settings, next, onAuthenticated, onViewChange };
+    const title = view === "recovery" ? t("auth.panel.recoveryTitle") : view === "register" ? t("auth.panel.registerTitle", { brand }) : themeLoginTitle || t("auth.panel.loginTitle", { brand });
+    const formProps = { settings, onAuthenticated, onViewChange };
 
     return (
         <section className={cn("auth-panel", variant === "page" ? "is-page" : "is-dialog")} aria-labelledby={titleId}>
@@ -39,7 +39,13 @@ export function AuthPanel({ view, onViewChange, next, onAuthenticated, variant }
                 {view === "recovery" ? <p className="auth-panel-description">{t("auth.panel.recoveryDescription")}</p> : null}
             </header>
             <div key={view} className="auth-panel-body">
-                {view !== "recovery" ? <AuthLoginForm {...formProps} settingsFailed={failed} onReloadSettings={() => void reload()} /> : <AuthRecoveryForm settings={settings} onViewChange={onViewChange} />}
+                {view === "recovery" ? (
+                    <AuthRecoveryForm settings={settings} onViewChange={onViewChange} />
+                ) : view === "register" ? (
+                    <AuthRegisterForm {...formProps} settingsFailed={failed} onReloadSettings={() => void reload()} />
+                ) : (
+                    <AuthLoginForm {...formProps} next={next} settingsFailed={failed} onReloadSettings={() => void reload()} />
+                )}
             </div>
         </section>
     );

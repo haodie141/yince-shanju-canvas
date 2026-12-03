@@ -47,6 +47,20 @@ func (s *Service) cloudAgentExecutionOutput(task *model.Task, initial cloudAgent
 	// 事件已全量落库，运行详情只返回一页：默认是尾部窗口，sinceSeq 只取增量。
 	// 四个位置字段与 events 一起返回，客户端据此判断"是否还有更早的记录"。
 	out.Events = s.cloudAgentRunEventsForView(task.UserID, run, &state, view.SinceSeq, view.EventLimit, view.FromStart)
+	clean := cloudAgentModelDisplayCleaner(&state)
+	for index := range out.Events {
+		event := &out.Events[index]
+		if event.Type == "assistant_delta" || event.Type == "assistant_snapshot" || event.Type == "assistant_message" || event.Type == "reasoning_message" {
+			payload := make(map[string]any, len(event.Payload))
+			for key, value := range event.Payload {
+				payload[key] = value
+			}
+			if text, ok := payload["text"].(string); ok {
+				payload["text"] = clean(text)
+			}
+			event.Payload = payload
+		}
+	}
 	// EventSeqBase 必须与真正返回的这一页对齐（eventLimit 把它收窄时也一样），
 	// 不变量 events[i].seq == eventSeqBase + i + 1 才成立。页为空时退回窗口水位：
 	// 那时没有"首条事件"，但仍然要能说明窗口在整条日志里的位置。
@@ -72,7 +86,7 @@ func (s *Service) cloudAgentExecutionOutput(task *model.Task, initial cloudAgent
 			return nil, err
 		}
 		if active.TextDraft != "" {
-			out.ActiveMessage = map[string]string{"messageId": active.ID, "text": active.TextDraft}
+			out.ActiveMessage = map[string]string{"messageId": active.ID, "text": cloudAgentSafeModelStreamText(&state, active.TextDraft)}
 		}
 	}
 	out.Skills = make([]cloudAgentSkill, 0, len(state.Skills))
@@ -246,6 +260,10 @@ func (s *Service) advanceCloudAgent(run *model.CloudAgentExecution) (err error) 
 					eventType = "assistant_delta"
 					payload = map[string]any{"messageId": task.ID, "text": delta}
 				}
+				if len(cloudAgentModelDisplayNames(&state)) > 0 {
+					eventType = "assistant_snapshot"
+					payload = map[string]any{"messageId": task.ID, "text": cloudAgentSafeModelStreamText(&state, task.TextDraft), "replace": true}
+				}
 				if err := s.repo.MutateCloudAgent(run.UserID, run.ID, run.Revision, func(current *model.CloudAgentExecution, repo *repository.Repository) error {
 					state.event(run.ID, eventType, payload)
 					state.ActiveTextDraft = task.TextDraft
@@ -307,10 +325,10 @@ func (s *Service) advanceCloudAgent(run *model.CloudAgentExecution) (err error) 
 			}
 			calls := result.ToolCalls
 			if result.Reasoning != "" {
-				state.event(run.ID, "reasoning_message", map[string]any{"messageId": task.ID + ":reasoning", "text": truncateRunes(result.Reasoning, 8000)})
+				state.event(run.ID, "reasoning_message", map[string]any{"messageId": task.ID + ":reasoning", "text": truncateRunes(cloudAgentModelDisplayCleaner(&state)(result.Reasoning), 8000)})
 			}
 			if result.Text != "" {
-				state.event(run.ID, "assistant_message", map[string]any{"messageId": task.ID, "text": result.Text})
+				state.event(run.ID, "assistant_message", map[string]any{"messageId": task.ID, "text": cloudAgentModelDisplayCleaner(&state)(result.Text)})
 				// 普通正文可能是读取失败或多图混合回答，不能自动归为某张图的视觉事实。
 				if len(calls) == 0 {
 					message := map[string]any{"role": "assistant", "content": result.Text}

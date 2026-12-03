@@ -24,13 +24,16 @@ import (
 // 每次实际提交仍走 CreateTask 的完整准入：模型能力、参考归属、额度与报价都重新校验，
 // 批次授权只放宽"每条都要用户点一次"，不放宽任何业务校验。
 const (
-	cloudAgentMediaBatchMaxItems      = 40
-	cloudAgentMediaBatchMaxRetries    = 2
-	cloudAgentMediaBatchStateLimit    = 200 << 10
-	cloudAgentMediaBatchLeaseLifetime = 24 * time.Hour
-	cloudAgentMediaBatchTaskLease     = 30 * time.Minute
-	cloudAgentMediaBatchPollInterval  = time.Second
-	cloudAgentMediaBatchDefaultSlots  = 3
+	cloudAgentMediaBatchMaxItems = 40
+	// 多模型候选会按「条目 × 模型 × 张数」展开；单独限制展开后的任务数，
+	// 避免 40 条批次再乘模型后失控。
+	cloudAgentMediaBatchMaxExpandedItems = 120
+	cloudAgentMediaBatchMaxRetries       = 2
+	cloudAgentMediaBatchStateLimit       = 200 << 10
+	cloudAgentMediaBatchLeaseLifetime    = 24 * time.Hour
+	cloudAgentMediaBatchTaskLease        = 30 * time.Minute
+	cloudAgentMediaBatchPollInterval     = time.Second
+	cloudAgentMediaBatchDefaultSlots     = 3
 )
 
 const (
@@ -56,21 +59,25 @@ const cloudAgentPiMediaBatchPauseText = "批次正在后台执行，完成后会
 var errCloudAgentMediaBatchWait = errors.New("media batch submission must wait")
 
 type cloudAgentMediaBatch struct {
-	ID              string                     `json:"id"`
-	CallID          string                     `json:"callId"`
-	Mode            string                     `json:"mode"`
-	ModelName       string                     `json:"modelName,omitempty"`
-	Phase           string                     `json:"phase"`
-	Concurrency     int                        `json:"concurrency"`
-	Canary          bool                       `json:"canary,omitempty"`
-	MaxRetries      int                        `json:"maxRetries"`
-	CapMicrocredits int64                      `json:"capMicrocredits"`
-	Items           []cloudAgentMediaBatchItem `json:"items"`
+	ID              string `json:"id"`
+	CallID          string `json:"callId"`
+	Mode            string `json:"mode"`
+	ModelName       string `json:"modelName,omitempty"`
+	Phase           string `json:"phase"`
+	Concurrency     int    `json:"concurrency"`
+	Canary          bool   `json:"canary,omitempty"`
+	MaxRetries      int    `json:"maxRetries"`
+	CapMicrocredits int64  `json:"capMicrocredits"`
+	// SourceItems 是 Agent 原始提案的占位节点列表；审批编辑可以把它展开成
+	// 「条目 × 模型 × 张数」的候选任务，再次编辑或改回单模型时仍以这里为准。
+	SourceItems []cloudAgentMediaBatchItem `json:"sourceItems,omitempty"`
+	Items       []cloudAgentMediaBatchItem `json:"items"`
 }
 
 type cloudAgentMediaBatchItem struct {
 	NodeID          string   `json:"nodeId"`
 	Title           string   `json:"title,omitempty"`
+	AssetCategory   string   `json:"assetCategory,omitempty"`
 	Arguments       string   `json:"arguments"`
 	ResolvedHash    string   `json:"resolvedHash"`
 	SpecHash        string   `json:"specHash"`
@@ -79,10 +86,24 @@ type cloudAgentMediaBatchItem struct {
 	ResourceIDs     []string `json:"resourceIds,omitempty"`
 	Status          string   `json:"status"`
 	TaskIDs         []string `json:"taskIds,omitempty"`
+	GroupRootID     string   `json:"groupRootId,omitempty"`
+	GroupChildIDs   []string `json:"groupChildIds,omitempty"`
 	Attempts        int      `json:"attempts,omitempty"`
 	PromptChanged   bool     `json:"promptChanged,omitempty"`
 	PreviousNodeIDs []string `json:"previousNodeIds,omitempty"`
 	Error           string   `json:"error,omitempty"`
+}
+
+// cloudAgentMediaBatchSourceItems 返回审批编辑的基准条目：老批次没有 SourceItems 时
+// 退回当前条目；一旦发生过候选展开，再次编辑仍以原始占位节点为准。
+func cloudAgentMediaBatchSourceItems(batch *cloudAgentMediaBatch) []cloudAgentMediaBatchItem {
+	if batch == nil {
+		return nil
+	}
+	if len(batch.SourceItems) > 0 {
+		return batch.SourceItems
+	}
+	return batch.Items
 }
 
 func (b *cloudAgentMediaBatch) active() bool {
@@ -345,8 +366,8 @@ func cloudAgentMediaBatchResourceIDs(input map[string]any) []string {
 }
 
 func cloudAgentCreditsLabel(micro int64) string {
-	value := float64(micro) / float64(CreditScale)
-	text := strconv.FormatFloat(math.Round(value*100)/100, 'f', -1, 64)
+	text := strconv.FormatFloat(float64(micro)/float64(CreditScale), 'f', 6, 64)
+	text = strings.TrimRight(strings.TrimRight(text, "0"), ".")
 	return text + " 积分"
 }
 
@@ -465,8 +486,14 @@ func (s *Service) requestCloudAgentMediaBatchApproval(run *model.CloudAgentExecu
 		}
 		total += amount
 		videoSeconds += plan.Args.Duration
+		assetCategory := ""
+		if node := cloudAgentNodeByID(creationMaps(doc["nodes"]), itemArgs.NodeID); node != nil {
+			if meta, ok := node["metadata"].(map[string]any); ok {
+				assetCategory = stringValue(meta["assetCategory"])
+			}
+		}
 		prepared = append(prepared, cloudAgentMediaBatchPrepared{plan: plan, model: modelName, item: cloudAgentMediaBatchItem{
-			NodeID: plan.Args.NodeID, Title: plan.Args.Title, Arguments: string(raw), ResolvedHash: resolvedHash, SpecHash: specHash,
+			NodeID: plan.Args.NodeID, Title: plan.Args.Title, AssetCategory: assetCategory, Arguments: string(raw), ResolvedHash: resolvedHash, SpecHash: specHash,
 			Amount: amount, Duration: plan.Args.Duration, ResourceIDs: cloudAgentMediaBatchResourceIDs(req.Input), Status: cloudAgentMediaBatchItemPending,
 		}})
 	}
@@ -498,6 +525,7 @@ func (s *Service) requestCloudAgentMediaBatchApproval(run *model.CloudAgentExecu
 	for _, entry := range prepared {
 		batch.Items = append(batch.Items, entry.item)
 	}
+	batch.SourceItems = append([]cloudAgentMediaBatchItem(nil), batch.Items...)
 	if raw, err := json.Marshal(batch); err != nil {
 		return err
 	} else if len(raw) > cloudAgentMediaBatchStateLimit {
@@ -574,7 +602,7 @@ func cloudAgentMediaBatchApprovalPreview(batch *cloudAgentMediaBatch, prepared [
 		_ = json.Unmarshal([]byte(entry.item.Arguments), &promptHint)
 		items = append(items, cloudAgentApprovalPreviewItem{
 			Operation: "generate_media_item", NodeID: args.NodeID, NodeTitle: truncateRunes(args.Title, 120),
-			NodeType: descriptor.Type, NodeTypeLabel: descriptor.Label, Details: details,
+			NodeType: descriptor.Type, NodeTypeLabel: descriptor.Label, AssetCategory: entry.item.AssetCategory, Details: details,
 			Summary: truncateRunes(strings.Join(strings.Fields(promptHint.Prompt), " "), 90),
 		})
 	}
@@ -860,6 +888,8 @@ func (s *Service) submitCloudAgentMediaBatchItem(run *model.CloudAgentExecution,
 	if err != nil {
 		return s.markCloudAgentMediaBatchItemFailed(run, state, index, "提交前校验未通过："+cloudAgentSafeToolError(err))
 	}
+	// 单条审批里选择的多模型计划：同一模型的多张共享一个批次根节点。
+	plan.BatchGroupRootID, plan.BatchGroupChildIDs = item.GroupRootID, item.GroupChildIDs
 	preparation := &creationTaskPreparation{}
 	req.creationPrepare = preparation
 	req.admission = &taskAdmission{
@@ -1012,7 +1042,11 @@ func cloudAgentMediaBatchResult(batch *cloudAgentMediaBatch) map[string]any {
 			summary += fmt.Sprintf("，取消 %d", counts[cloudAgentMediaBatchItemCancelled])
 		}
 		result["summary"] = truncateRunes(summary, 600)
-		result["next"] = "结果已逐条回写画布节点。可用 canvas_inspect_image 抽查画面；失败或不满意的条目可在重试额度内调用 media_batch_control（action=retry）重跑，不会再次审批"
+		if batch.MaxRetries > 0 {
+			result["next"] = "结果已逐条回写画布节点。可用 canvas_inspect_image 抽查画面；失败或不满意的条目可在重试额度内调用 media_batch_control（action=retry）重跑，不会再次审批"
+		} else {
+			result["next"] = "结果已逐条回写画布节点。可用 canvas_inspect_image 抽查画面；失败或不满意的条目不会自动重试，如需重做请用户重新发起生成"
+		}
 	}
 	return result
 }
@@ -1042,7 +1076,7 @@ func (s *Service) finishCloudAgentMediaBatchPhase(run *model.CloudAgentExecution
 		s.emitCloudAgentMediaBatchProgress(run.ID, state)
 		cloudAgentToolResult(run.ID, state, call, result, nil)
 		prompt := "批量生成" + map[string]string{cloudAgentMediaBatchPhaseCanaryDone: "试跑", cloudAgentMediaBatchPhaseDone: "批次"}[phase] + "已结束，回执如下：\n" +
-			truncateRunes(stringValue(result["summary"]), 600) + "\n" + stringValue(result["next"]) + "\n不要重复调用 generate_media_batch 提交同一批节点。"
+			truncateRunes(stringValue(result["summary"]), 600) + "\n" + stringValue(result["next"]) + "\n不要重复提交同一批生成任务。"
 		if state.CallIndex < len(state.Calls) {
 			prompt += " 你上一步同批发出的其余调用未被执行，仍需要请重发。"
 		}

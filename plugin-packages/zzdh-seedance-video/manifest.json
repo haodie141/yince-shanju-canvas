@@ -1,0 +1,268 @@
+{
+  "apiVersion": "yingce.plugin/v1",
+  "id": "zzdh-seedance-video",
+  "name": "字字动画 Seedance 视频",
+  "version": "1.2.0",
+  "description": "字字动画视频生成接口；模型能力由后台配置。",
+  "enabled": true,
+  "runtime": {},
+  "permissions": [
+    "generation.run",
+    "media.read"
+  ],
+  "configuration": {
+    "fields": [
+      {
+        "name": "apiKey",
+        "type": "secret",
+        "label": "API Key",
+        "required": true
+      }
+    ]
+  },
+  "contributes": {
+    "providers": [
+      {
+        "scopes": [
+          "admin.system-channel",
+          "user.custom-channel",
+          "canvas",
+          "creation",
+          "agent"
+        ],
+        "baseUrl": "https://zizidonghua.com",
+        "requiresPublicMediaUrls": true,
+        "auth": {
+          "type": "bearer",
+          "field": "apiKey"
+        },
+        "id": "zzdh-seedance-video",
+        "label": "字字动画 Seedance 视频",
+        "capabilities": [
+          "video"
+        ],
+        "create": {
+          "method": "POST",
+          "path": "/v8/videos/generations",
+          "contentType": "application/json",
+          "body": {
+            "model": {
+              "$ref": "request.model"
+            },
+            "prompt": {
+              "$ref": "request.prompt"
+            },
+            "mode": {
+              "$if": {
+                "condition": {
+                  "$eq": [
+                    {
+                      "$ref": "request.operation"
+                    },
+                    "text_to_video"
+                  ]
+                },
+                "then": "t2v",
+                "else": {
+                  "$if": {
+                    "condition": {
+                      "$eq": [
+                        {
+                          "$ref": "request.operation"
+                        },
+                        "image_to_video"
+                      ]
+                    },
+                    "then": "fl2v",
+                    "else": {
+                      "$if": {
+                        "condition": {
+                          "$eq": [
+                            {
+                              "$ref": "request.operation"
+                            },
+                            "reference_to_video"
+                          ]
+                        },
+                        "then": "ref2v",
+                        "else": null
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "duration": {
+              "$ref": "request.duration"
+            },
+            "resolution": {
+              "$omitEmpty": {
+                "$ref": "request.resolution"
+              }
+            },
+            "aspect_ratio": {
+              "$omitEmpty": {
+                "$ref": "request.aspectRatio"
+              }
+            },
+            "generate_audio": {
+              "$omitEmpty": {
+                "$ref": "request.generateAudio"
+              }
+            },
+            "watermark": {
+              "$omitEmpty": {
+                "$ref": "request.watermark"
+              }
+            },
+            "fps": {
+              "$omitEmpty": {
+                "$ref": "request.output.fps"
+              }
+            },
+            "reference_images": {
+              "$omitEmpty": {
+                "$map": {
+                  "from": {
+                    "$sortByOrder": {
+                      "$ref": "request.images"
+                    }
+                  },
+                  "as": "m",
+                  "in": {
+                    "url": {
+                      "$ref": "m.value"
+                    },
+                    "role": {
+                      "$coalesce": [
+                        {
+                          "$ref": "m.role"
+                        },
+                        "reference_image"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "reference_videos": {
+              "$omitEmpty": {
+                "$map": {
+                  "from": {
+                    "$sortByOrder": {
+                      "$ref": "request.videos"
+                    }
+                  },
+                  "as": "m",
+                  "in": {
+                    "url": {
+                      "$ref": "m.value"
+                    },
+                    "role": {
+                      "$coalesce": [
+                        {
+                          "$ref": "m.role"
+                        },
+                        "reference_video"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "reference_audios": {
+              "$omitEmpty": {
+                "$map": {
+                  "from": {
+                    "$sortByOrder": {
+                      "$ref": "request.audios"
+                    }
+                  },
+                  "as": "m",
+                  "in": {
+                    "url": {
+                      "$ref": "m.value"
+                    },
+                    "role": {
+                      "$coalesce": [
+                        {
+                          "$ref": "m.role"
+                        },
+                        "reference_audio"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "originPath": true
+        },
+        "poll": {
+          "method": "GET",
+          "path": "/v8/videos/generations/{{taskId}}",
+          "originPath": true
+        },
+        "response": {
+          "taskId": {
+            "$coalesce": [
+              {
+                "$ref": "response.id"
+              },
+              {
+                "$ref": "response.task_id"
+              },
+              {
+                "$ref": "response.data.id"
+              },
+              {
+                "$ref": "taskId"
+              }
+            ]
+          },
+          "status": {
+            "$coalesce": [
+              {
+                "$ref": "response.data.status"
+              },
+              {
+                "$ref": "response.status"
+              },
+              "pending"
+            ]
+          },
+          "message": {
+            "$coalesce": [
+              {
+                "$ref": "response.data.fail_reason"
+              },
+              {
+                "$ref": "response.error.message"
+              },
+              {
+                "$ref": "response.message"
+              }
+            ]
+          },
+          "videos": {
+            "$coalesce": [
+              {
+                "$ref": "response.data.url"
+              },
+              {
+                "$ref": "response.data.data.url"
+              },
+              {
+                "$ref": "response.url"
+              }
+            ]
+          },
+          "errorPaths": [
+            "error.code"
+          ],
+          "resultEphemeral": true
+        }
+      }
+    ]
+  }
+}

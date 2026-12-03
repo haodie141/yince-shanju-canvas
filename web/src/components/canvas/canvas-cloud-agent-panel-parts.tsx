@@ -998,6 +998,7 @@ export function ApprovalCard({
     const videoApproval = agentVideoApproval(approval.detail);
     const action = agentApprovalPresentation(approval.detail);
     const batchVideo = Boolean(videoApproval && action.kind === "media_batch");
+    const batchImage = Boolean(imageApproval && action.kind === "media_batch");
     const batchDurations = batchVideo ? (mediaSettings?.itemDurations || agentBatchVideoDurations(approval.detail).map((item) => ({ ...item, durationSeconds: item.durationSeconds || Number(action.items.find((entry) => entry.nodeId === item.nodeId)?.details?.find((detail) => /^时长[：:]/.test(detail))?.match(/\d+/)?.[0] || 0) }))) : [];
     const effectiveConfig = useEffectiveConfig();
     const currentSettings = mediaSettings || imageApproval || videoApproval;
@@ -1055,7 +1056,7 @@ export function ApprovalCard({
                 </div>
             )}
             {imageApproval ? (
-                <CanvasAgentImageApprovalSettings initial={imageApproval} value={mediaSettings} onChange={setMediaSettings} theme={theme} disabled={submitting} />
+                <CanvasAgentImageApprovalSettings initial={imageApproval} value={mediaSettings} onChange={setMediaSettings} theme={theme} disabled={submitting} batch={batchImage} batchItems={batchImage ? action.items : undefined} />
             ) : videoApproval ? (
                 <CanvasAgentVideoApprovalSettings initial={videoApproval} value={mediaSettings} onChange={(next) => setMediaSettings(batchVideo ? { ...next, durationSeconds: undefined, itemDurations: batchDurations } : next)} theme={theme} disabled={submitting} batch={batchVideo} />
             ) : null}
@@ -1063,7 +1064,7 @@ export function ApprovalCard({
                 <span>{action.items.find((entry) => entry.nodeId === item.nodeId)?.nodeTitle || `视频 ${index + 1}`}</span>
                 <span><input type="number" min={1} step={1} value={item.durationSeconds || ""} disabled={submitting} onChange={(event) => setMediaSettings({ ...agentMediaSettings(mediaSettings || videoApproval!), durationSeconds: undefined, itemDurations: batchDurations.map((entry) => entry.nodeId === item.nodeId ? { ...entry, durationSeconds: Number(event.target.value) } : entry) })} className="w-16 rounded border border-current bg-transparent px-2 py-1" /> 秒</span>
             </label>)}</div> : null}
-            {(imageApproval || videoApproval) && action.kind === "media_batch" ? (
+            {batchVideo ? (
                 <p className="canvas-agent-approval-description" style={{ color: theme.node.muted }}>
                     模型与规格修改应用于本批次全部项目；视频时长可逐条调整，提交前会重新校验模型能力与费用。
                 </p>
@@ -1128,6 +1129,8 @@ export function ApprovalPreviewItemView({ item, theme, onFocusNode }: { item: Re
               ? "修改"
               : item.operation === "connect_nodes"
                 ? "连线"
+                : item.operation === "delete_connection"
+                  ? "删除残留连线"
                 : item.operation === "arrange_nodes"
                   ? "整理"
                   : item.operation === "create_storyboard"

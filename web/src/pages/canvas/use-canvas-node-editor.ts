@@ -4,11 +4,13 @@ import { useQueryClient } from "@tanstack/react-query";
 import { App } from "antd";
 
 import { NODE_DEFAULT_SIZE } from "@/constant/canvas";
+import { imageGenerationChildPosition } from "@/lib/canvas/canvas-generation-layout";
 import { FOLDER_COLLAPSED_HEIGHT, FOLDER_COLLAPSED_WIDTH, FRAME_COLLAPSED_HEIGHT, FRAME_COLLAPSED_WIDTH, getFrameChildIds, isCanvasFolderNode, isFrameNode } from "@/lib/canvas/canvas-frame";
 import { buildCanvasMediaDownloadFileName, canDownloadCanvasNodeMedia, canvasMediaFileExtension, downloadImageConvertedToFormat, isCanvasMediaCompositePending, preferredImageDownloadFormat, withFileExtension } from "@/lib/canvas/canvas-media-download";
 import { resourceIdFromStorageKey, resourceFileUrl } from "@/services/api/resources";
 import { writeCanvasNodePrompt } from "@/lib/canvas/canvas-node-prompt";
 import { applyBatchPrimaryImage, applyNodeConfigPatch } from "@/lib/canvas/canvas-project-domain";
+import { canvasNodeModelMode, rememberCanvasModel } from "@/lib/canvas/canvas-model-memory";
 import { resetGenerationTaskMetadata } from "@/lib/canvas/canvas-project-generation";
 import { CONTENT_MODERATION_ERROR_CODE, isContentModerationError } from "@/lib/generation-error";
 import { downloadBrowserMedia, resolveBrowserMediaDownloadHref, startBrowserDownload } from "@/services/browser-download";
@@ -195,7 +197,28 @@ export function useCanvasNodeEditor({ config, canvasId, canvasTitle, domainProje
                     isExpanded ? 320 : 445 + (root.metadata.batchChildIds?.length || 1) * 24,
                 ),
             );
-            setNodes((current) => current.map((node) => (node.id === nodeId ? { ...node, metadata: { ...node.metadata, imageBatchExpanded: !node.metadata?.imageBatchExpanded } } : node)));
+            setNodes((current) => {
+                const rootNode = current.find((node) => node.id === nodeId);
+                if (!rootNode) return current;
+                const movedChildren = new Map<string, CanvasNodeData>();
+                if (!isExpanded && rootNode.metadata?.batchChildIds?.length) {
+                    // 历史 Agent 候选可能被追加到画布最右侧，展开时把它们拉回根节点右侧的
+                    // 标准批次布局；只有明显远离时才修正，用户手动摆放的近距离节点保持不动。
+                    rootNode.metadata.batchChildIds.forEach((childId, index) => {
+                        const child = current.find((node) => node.id === childId);
+                        if (!child) return;
+                        const expected = imageGenerationChildPosition(rootNode.position, rootNode.width, { width: child.width, height: child.height }, index);
+                        if (Math.abs(child.position.x - expected.x) > 2000 || Math.abs(child.position.y - expected.y) > 2000) {
+                            movedChildren.set(childId, { ...child, position: expected });
+                        }
+                    });
+                }
+                return current.map((node) =>
+                    node.id === nodeId
+                        ? { ...node, metadata: { ...node.metadata, imageBatchExpanded: !node.metadata?.imageBatchExpanded } }
+                        : movedChildren.get(node.id) || node,
+                );
+            });
         },
         [nodesRef, setNodes],
     );
@@ -239,6 +262,8 @@ export function useCanvasNodeEditor({ config, canvasId, canvasTitle, domainProje
             if (!target) return false;
             const changesPrompt = (["prompt", "composerContent"] as const).some((key) => Object.hasOwn(patch, key) && patch[key] !== target.metadata?.[key]);
             if (changesPrompt && (target.metadata?.locked || !canvasEditLeases.input(canvasId, nodeId))) return false;
+            // 记住本画布该模式最后选用的模型，新建节点和后续生成优先沿用它。
+            if (typeof patch.model === "string" && patch.model) rememberCanvasModel(canvasId, canvasNodeModelMode({ type: target.type, metadata: { ...target.metadata, ...patch } }), patch.model);
             setNodes((current) => {
                 const next = current.map((node) => (node.id === nodeId ? applyNodeConfigPatch(node, patch, config) : node));
                 // 生成入口读取 nodesRef；同步写入，避免刚修改工作流比例就立即生成时仍提交旧值。

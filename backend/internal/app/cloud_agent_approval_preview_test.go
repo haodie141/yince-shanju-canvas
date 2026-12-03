@@ -11,6 +11,23 @@ import (
 
 func stringPtr(value string) *string { return &value }
 
+func TestCloudAgentDeleteOrphanConnection(t *testing.T) {
+	doc := map[string]any{
+		"nodes": []any{map[string]any{"id": "source", "type": "text"}, map[string]any{"id": "target", "type": "text"}},
+		"connections": []any{map[string]any{"id": "orphan", "fromNodeId": "source", "toNodeId": "missing"}, map[string]any{"id": "live", "fromNodeId": "source", "toNodeId": "target"}},
+	}
+	items, err := applyCloudAgentCanvasPlan(doc, []agentCanvasOp{{Type: "delete_connection", ID: "orphan"}})
+	if err != nil || len(items) != 1 || items[0].Operation != "delete_connection" {
+		t.Fatalf("orphan delete: %#v, %v", items, err)
+	}
+	if edges := creationMaps(doc["connections"]); len(edges) != 1 || edges[0]["id"] != "live" {
+		t.Fatalf("unexpected connections: %#v", edges)
+	}
+	if _, err := applyCloudAgentCanvasPlan(doc, []agentCanvasOp{{Type: "delete_connection", ID: "live"}}); err == nil {
+		t.Fatal("must not delete a live connection without synchronizing its bindings")
+	}
+}
+
 func cloudAgentCaptureMutationPreview() (cloudAgentMutationRecorder, func() (cloudAgentApprovalPreview, bool)) {
 	var captured cloudAgentApprovalPreview
 	var seen bool

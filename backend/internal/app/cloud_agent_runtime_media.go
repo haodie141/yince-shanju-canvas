@@ -557,7 +557,16 @@ func (s *Service) finishApprovedCloudAgentMedia(ctx context.Context, userID, id,
 			return err
 		}
 	}
-	if err = s.settleCloudAgentMedia(userID, id); err != nil {
+	latestBeforeSettle, err := s.repo.CloudAgent(userID, id)
+	if err != nil { return err }
+	stateBeforeSettle, err := cloudAgentDecode(latestBeforeSettle)
+	if err != nil { return err }
+	if stateBeforeSettle.MergeTaskID == mediaTaskID {
+		err = s.settleCloudAgentMergeVideos(userID, id)
+	} else {
+		err = s.settleCloudAgentMedia(userID, id)
+	}
+	if err != nil {
 		return err
 	}
 	latest, err := s.repo.CloudAgent(userID, id)
@@ -568,8 +577,15 @@ func (s *Service) finishApprovedCloudAgentMedia(ctx context.Context, userID, id,
 	if err != nil {
 		return err
 	}
+	if stateBeforeSettle.MergeTaskID == mediaTaskID {
+		state.PiResumePrompt = "视频拼接任务已结束。请根据工具结果告知用户，不要重复提交。"
+	}
 	if mediaTask.Status != model.TaskStatusSucceeded {
-		state.PiResumePrompt = "用户已批准该操作，但媒体任务未成功完成。请根据工具结果告知用户，不要重复提交该操作。"
+		if stateBeforeSettle.MergeTaskID == mediaTaskID {
+			state.PiResumePrompt = "视频拼接未成功。请根据工具结果告知用户，不要重复提交。"
+		} else {
+			state.PiResumePrompt = "用户已批准该操作，但媒体任务未成功完成。请根据工具结果告知用户，不要重复提交该操作。"
+		}
 	}
 	return s.resumeCloudAgentAfterApproval(userID, id, &state)
 }

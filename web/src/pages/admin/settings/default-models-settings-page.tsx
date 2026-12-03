@@ -74,10 +74,12 @@ export default function DefaultModelsSettingsPage() {
                             {slots.map((slot) => {
                                 const options = models
                                     .filter((model) => model.capability === slot.capability)
-                                    .map((model) => ({
-                                        value: `${model.channelId}::${model.modelKey}`,
-                                        label: `${model.channelName} · ${model.displayName || model.modelKey}`,
-                                    }));
+                                    .map((model) => {
+                                        const primary = `${model.channelName} · ${model.displayName || model.modelKey}`;
+                                        // 渠道下可能挂多个同名模型，补充 modelKey 作为二级名称以便区分。
+                                        const secondary = model.displayName && model.displayName !== model.modelKey ? `（${model.modelKey}）` : "";
+                                        return { value: `${model.channelId}::${model.modelKey}`, label: `${primary}${secondary}` };
+                                    });
                                 return (
                                     <label key={slot.key}>
                                         {slot.title}

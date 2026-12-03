@@ -46,7 +46,14 @@ func (s *Service) UpdateVerificationPolicy(actor *model.User, p VerificationPoli
 	if p.SMSAndEmailRegistration && (p.SMSRegistration || p.EmailRegistration) {
 		return nil, kernel.BadAuthRequest("短信+邮箱同时验证不能与单一验证注册同时开启")
 	}
-	if p.EmailLogin || p.EmailRegistration || p.SMSAndEmailRegistration {
+	previous, err := s.verificationPolicy()
+	if err != nil {
+		return nil, err
+	}
+	// 只校验本次新开启的方式：默认策略里未持久化的邮箱注册会在邮件服务未启用时
+	// 保持关闭展示，不能阻塞管理员单独开启短信注册；需要邮件的新开关仍然强校验。
+	newlyNeedsEmail := (p.EmailLogin && !previous.EmailLogin) || (p.EmailRegistration && !previous.EmailRegistration) || (p.SMSAndEmailRegistration && !previous.SMSAndEmailRegistration)
+	if newlyNeedsEmail {
 		enabled, err := s.EmailEnabled()
 		if err != nil {
 			return nil, err
@@ -55,7 +62,11 @@ func (s *Service) UpdateVerificationPolicy(actor *model.User, p VerificationPoli
 			return nil, kernel.BadAuthRequest("请先配置并开启邮件服务")
 		}
 	}
-	for scene, required := range map[string]bool{"login": p.SMSLogin, "register": p.SMSRegistration || p.SMSAndEmailRegistration} {
+	sceneRequired := map[string]bool{
+		"login":    p.SMSLogin && !previous.SMSLogin,
+		"register": (p.SMSRegistration && !previous.SMSRegistration) || (p.SMSAndEmailRegistration && !previous.SMSAndEmailRegistration),
+	}
+	for scene, required := range sceneRequired {
 		if !required {
 			continue
 		}

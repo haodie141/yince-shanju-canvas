@@ -629,7 +629,7 @@ func (s *Service) finishCloudAgentPiModelStep(userID, runID, taskID, text string
 				fresh.InvalidArgumentSteps = 0
 			}
 			if reasoning.Text != "" {
-				fresh.event(runID, "reasoning_message", map[string]any{"messageId": taskID + ":reasoning", "text": truncateRunes(reasoning.Text, 8000)})
+				fresh.event(runID, "reasoning_message", map[string]any{"messageId": taskID + ":reasoning", "text": truncateRunes(cloudAgentModelDisplayCleaner(&fresh)(reasoning.Text), 8000)})
 			}
 			if len(callBatches) > 0 {
 				fresh.Canonical.ToolChoice = "auto"
@@ -638,7 +638,7 @@ func (s *Service) finishCloudAgentPiModelStep(userID, runID, taskID, text string
 				fresh.StepSnapshotHash = cloudAgentCaptureStepSnapshotHash(calls)
 			}
 			if text != "" {
-				fresh.event(runID, "assistant_message", map[string]any{"messageId": taskID, "text": text})
+				fresh.event(runID, "assistant_message", map[string]any{"messageId": taskID, "text": cloudAgentModelDisplayCleaner(&fresh)(text)})
 			}
 			if len(callBatches) > 0 {
 				if len(calls) > 0 {
@@ -691,14 +691,14 @@ func (s *Service) finishCloudAgentPiModelStepWithInvalidCalls(userID, runID, tas
 			fresh.ActiveTextDraft = ""
 			fresh.InvalidArgumentSteps++
 			if reasoning.Text != "" {
-				fresh.event(runID, "reasoning_message", map[string]any{"messageId": taskID + ":reasoning", "text": truncateRunes(reasoning.Text, 8000)})
+				fresh.event(runID, "reasoning_message", map[string]any{"messageId": taskID + ":reasoning", "text": truncateRunes(cloudAgentModelDisplayCleaner(&fresh)(reasoning.Text), 8000)})
 			}
 			fresh.Canonical.ToolChoice = "auto"
 			fresh.Calls = valid
 			fresh.CallIndex = 0
 			fresh.StepSnapshotHash = cloudAgentCaptureStepSnapshotHash(valid)
 			if text != "" {
-				fresh.event(runID, "assistant_message", map[string]any{"messageId": taskID, "text": text})
+				fresh.event(runID, "assistant_message", map[string]any{"messageId": taskID, "text": cloudAgentModelDisplayCleaner(&fresh)(text)})
 			}
 			message := map[string]any{"role": "assistant", "content": text, "tool_calls": calls}
 			canonicalAssistantReasoning(message, reasoning.Text, reasoning.Wire, reasoning.Blocks)

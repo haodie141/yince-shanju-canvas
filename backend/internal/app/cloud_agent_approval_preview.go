@@ -28,12 +28,16 @@ type cloudAgentApprovalPreview struct {
 }
 
 type cloudAgentApprovalPreviewItem struct {
-	Operation       string   `json:"operation"`
-	NodeID          string   `json:"nodeId,omitempty"`
-	NodeTitle       string   `json:"nodeTitle,omitempty"`
-	ResultTitle     string   `json:"resultTitle,omitempty"`
-	NodeType        string   `json:"nodeType,omitempty"`
-	NodeTypeLabel   string   `json:"nodeTypeLabel,omitempty"`
+	Operation     string `json:"operation"`
+	NodeID        string `json:"nodeId,omitempty"`
+	NodeTitle     string `json:"nodeTitle,omitempty"`
+	ResultTitle   string `json:"resultTitle,omitempty"`
+	NodeType      string `json:"nodeType,omitempty"`
+	NodeTypeLabel string `json:"nodeTypeLabel,omitempty"`
+	// AssetCategory 与 BatchMode 只用于批量图片审批：前端的逐条生成方式表单
+	// 按资产分类给出默认值，并回显上次选择。
+	AssetCategory   string   `json:"assetCategory,omitempty"`
+	BatchMode       string   `json:"batchMode,omitempty"`
 	TargetNodeID    string   `json:"targetNodeId,omitempty"`
 	TargetNodeTitle string   `json:"targetNodeTitle,omitempty"`
 	TargetNodeType  string   `json:"targetNodeType,omitempty"`
@@ -69,6 +73,11 @@ func prepareCloudAgentCanvasMutation(repo *repository.Repository, userID, canvas
 	}
 	beforeHash := cloudAgentCanvasHash(doc)
 	if beforeHash != args.SnapshotHash {
+		for _, op := range args.Ops {
+			if op.Type == "delete_connection" {
+				return nil, cloudAgentFieldError("snapshotHash", "stale_snapshot", "画布已变化，请重新读取连线后再删除")
+			}
+		}
 		// The tool call describes concrete node/connection operations. Rebase that
 		// operation list onto the current document instead of rejecting it because
 		// an unrelated browser save advanced the canvas revision.
@@ -217,6 +226,24 @@ func applyCloudAgentCanvasPlan(doc map[string]any, ops []agentCanvasOp) ([]cloud
 				Details: details,
 				Summary: fmt.Sprintf("建立《%s》→《%s》的引用连线", fromTitle, toTitle),
 			})
+		case "delete_connection":
+			edgeIndex := -1
+			for i, edge := range edges {
+				if stringValue(edge["id"]) == op.ID {
+					edgeIndex = i
+					break
+				}
+			}
+			if edgeIndex < 0 {
+				return nil, cloudAgentFieldError(fmt.Sprintf("ops[%d].id", opIndex), "not_found", "连线不存在，请重新读取画布")
+			}
+			edge := edges[edgeIndex]
+			fromID, toID := stringValue(edge["fromNodeId"]), stringValue(edge["toNodeId"])
+			if cloudAgentNodeIndex(nodes, fromID) >= 0 && cloudAgentNodeIndex(nodes, toID) >= 0 {
+				return nil, BadAuthRequest("当前只能清理端点已不存在的残留连线；有效连线请在画布中删除")
+			}
+			edges = append(edges[:edgeIndex], edges[edgeIndex+1:]...)
+			items = append(items, cloudAgentApprovalPreviewItem{Operation: "delete_connection", NodeTitle: fmt.Sprintf("%s → %s", fromID, toID), Summary: fmt.Sprintf("删除残留连线（%s → %s）", fromID, toID)})
 		case "update_node":
 			if len(op.Patch) == 0 {
 				// 漏字段是模型照 schema 就能自己修好的参数错误：当成工具结果回给它重试，
@@ -440,6 +467,9 @@ func cloudAgentCanvasAppliedPreview(preview cloudAgentApprovalPreview) cloudAgen
 	if counts["connect_nodes"] > 0 {
 		parts = append(parts, fmt.Sprintf("建立 %d 条引用连线", counts["connect_nodes"]))
 	}
+	if counts["delete_connection"] > 0 {
+		parts = append(parts, fmt.Sprintf("删除 %d 条残留连线", counts["delete_connection"]))
+	}
 	if len(parts) == 0 {
 		for _, item := range preview.Items {
 			if summary := strings.TrimSpace(item.Summary); summary != "" {
@@ -481,6 +511,9 @@ func cloudAgentCanvasApprovalPreview(items []cloudAgentApprovalPreviewItem) clou
 	}
 	if counts["connect_nodes"] > 0 {
 		parts = append(parts, fmt.Sprintf("建立 %d 条引用连线", counts["connect_nodes"]))
+	}
+	if counts["delete_connection"] > 0 {
+		parts = append(parts, fmt.Sprintf("删除 %d 条残留连线", counts["delete_connection"]))
 	}
 	return cloudAgentApprovalPreview{
 		Kind: "canvas_mutation", Title: "确认画布修改",

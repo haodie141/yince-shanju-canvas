@@ -98,6 +98,7 @@ cd web && bun run dev
 
 ### 模型渠道和流式请求
 
+- 配置或调整模型的参考图、音频数量、时长、分辨率等能力时，直接使用管理后台的模型配置；不要在共享协议插件中硬编码模型能力上限或通过修改插件实现模型配置，避免覆盖管理员设置。插件负责上游协议和参数转换；确需更改上游协议时再修改插件。
 - 自定义渠道 URL/Header 仍由 `custom-channel-relay.ts` 的 `channelRequest` 解析；实际发出走 `channel-transport.ts` 的 `createChannelTransport`。image / video / audio 只组协议 payload，不再各自 `axios + channelRequest`。
 - 自定义渠道必须由登录态后端 `/api/ai/custom` 中转；重建 headers 时清除 `x-goog-api-key` 和旧的 `X-Canvas-Upstream-Headers`，不得把第三方密钥放入浏览器 URL。
 - Provider 特有 payload、响应解包和状态机留在对应 `image.ts`、`video.ts`、`audio.ts`；不要塞进通用 `request.ts`。

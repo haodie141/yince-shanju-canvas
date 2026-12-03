@@ -30,7 +30,7 @@ export default function AdminPluginsPage() {
     const [savingId, setSavingId] = useState("");
     const [uploadOpen, setUploadOpen] = useState(false);
     const [search, setSearch] = useState("");
-    const [kind, setKind] = useState<"all" | "application" | "protocol" | "payment" | "uploaded">("all");
+    const [kind, setKind] = useState<"all" | "application" | "protocol" | "payment" | "sms" | "uploaded">("all");
     const [availability, setAvailability] = useState<"all" | "available" | "unavailable">("all");
     const [page, setPage] = useState(1);
     const [pageSize, setPageSize] = useState(20);
@@ -120,6 +120,7 @@ export default function AdminPluginsPage() {
     const applicationCount = items.filter((item) => item.management.kind === "application").length;
     const protocolCount = items.filter((item) => item.management.kind === "protocol").length;
     const paymentCount = items.filter((item) => item.management.kind === "payment").length;
+    const smsCount = items.filter((item) => item.management.kind === "sms").length;
     const unavailableCount = items.filter((item) => !(states[item.manifest.id]?.platformAvailable ?? item.status === "enabled")).length;
     const hasFilters = Boolean(search.trim() || kind !== "all" || availability !== "all");
     const paginated = filtered.slice((page - 1) * pageSize, page * pageSize);
@@ -254,11 +255,12 @@ export default function AdminPluginsPage() {
                 </>
             }
         >
-            <div className="my-4 grid min-h-16 grid-cols-2 divide-x divide-border/70 overflow-hidden rounded-lg border border-border/70 bg-card sm:grid-cols-5">
+            <div className="my-4 grid min-h-16 grid-cols-2 divide-x divide-border/70 overflow-hidden rounded-lg border border-border/70 bg-card sm:grid-cols-6">
                 <OverviewItem label="全部插件" value={items.length} />
                 <OverviewItem label="官方应用" value={applicationCount} />
                 <OverviewItem label="系统协议" value={protocolCount} />
                 <OverviewItem label="支付协议" value={paymentCount} />
+                <OverviewItem label="短信插件" value={smsCount} />
                 <OverviewItem label="平台已停用" value={unavailableCount} tone={unavailableCount ? "warning" : "default"} />
             </div>
             <AdminDataTable
@@ -291,6 +293,7 @@ export default function AdminPluginsPage() {
                                 { value: "application", label: "官方应用插件" },
                                 { value: "protocol", label: "系统协议插件" },
                                 { value: "payment", label: "支付协议插件" },
+                                { value: "sms", label: "短信插件" },
                                 { value: "uploaded", label: "上传的自定义插件" },
                             ]}
                         />
@@ -405,12 +408,14 @@ function mergePlugins(remote: BackendPlugin[]): AdminPluginItem[] {
 function managementOrder(value: PluginManagement) {
     if (value.kind === "application") return 0;
     if (value.kind === "payment") return 1;
-    if (value.origin === "official") return 2;
-    return 3;
+    if (value.kind === "sms") return 2;
+    if (value.origin === "official") return 3;
+    return 4;
 }
 
 function managementLabel(value: PluginManagement) {
     if (value.origin === "uploaded") return "自定义插件";
     if (value.kind === "application") return "官方应用";
+    if (value.kind === "sms") return "系统短信插件";
     return value.kind === "payment" ? "系统支付协议" : "系统协议";
 }

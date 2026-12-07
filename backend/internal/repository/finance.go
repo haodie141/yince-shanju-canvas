@@ -91,11 +91,11 @@ func (r *Repository) CreditLedger(userID string, entryType string, limit int, of
 	query := r.db.Model(&model.CreditLedgerEntry{}).Where("user_id = ? AND type <> ?", userID, model.CreditLedgerReserve)
 	switch entryType {
 	case "income":
-		query = query.Where("type IN ?", []model.CreditLedgerType{model.CreditLedgerRedeem, model.CreditLedgerAdminGrant, model.CreditLedgerAdminAdjust, model.CreditLedgerSignupBonus, model.CreditLedgerCheckinBonus})
+		query = query.Where("type IN ?", []model.CreditLedgerType{model.CreditLedgerRedeem, model.CreditLedgerAdminGrant, model.CreditLedgerAdminAdjust, model.CreditLedgerSignupBonus, model.CreditLedgerCheckinBonus, model.CreditLedgerMarketIncome, model.CreditLedgerMarketGrant})
 	case "consume":
-		query = query.Where("type = ?", model.CreditLedgerConsume)
+		query = query.Where("type IN ?", []model.CreditLedgerType{model.CreditLedgerConsume, model.CreditLedgerMarketSpend})
 	case "refund":
-		query = query.Where("type = ?", model.CreditLedgerRefund)
+		query = query.Where("type IN ?", []model.CreditLedgerType{model.CreditLedgerRefund, model.CreditLedgerMarketRelease})
 	}
 	if err := query.Count(&total).Error; err != nil {
 		return nil, 0, err

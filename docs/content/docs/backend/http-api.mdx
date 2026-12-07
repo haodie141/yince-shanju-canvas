@@ -1147,3 +1147,26 @@ install 的 Base URL、协议、能力和成本全部从服务端快照读取，
 ### 系统渠道参考素材发送方式
 
 管理端创建/更新渠道的现有 JSON 请求及渠道响应支持可选 `mediaTransport`，包括独立的 `image`、`audio`、`video` 字段。渠道未提交此对象时保留原设置，提交空对象恢复协议默认。模型的同名配置位于 `capabilityConfig.mediaTransport`，支持 `inherit`（跟随渠道）、`protocol`（使用协议默认并取消渠道强制值）、`url`、`base64`。后端执行任务时重新读取管理员配置，不接受客户端任务覆盖系统渠道策略。此字段只影响参考素材输入，不改变结果 `response_format`。
+
+## 交易市场
+
+交易市场（`marketplace`）独立于生成计费和充值余额，默认由后台 `feature_availability.marketplaceEnabled` 关闭；关闭时用户端整组接口返回 403，管理端接口仍可用。完整接口清单见 `GET /api/openapi.yaml` 的 `marketplace` 标签。
+
+### 用户端
+
+- 大厅与预览：`GET /marketplace/home` 返回一大两小（成品剧样片、剧本试读、制作需求）和精选网格；`GET /marketplace/listings`、`GET /marketplace/requests` 返回已审核内容。封面、样片、需求参考件、剧本配图与交付文件都只经登录态受控 URL 读取，支持 Range，不暴露底层对象存储地址。
+- 作品：`POST/PUT /marketplace/listings` 创建或更新版本，提交审核要求封面、权利来源、剧本完整正文与大于 0 的积分价格；`kind=script` 首版仅支持非独家授权，`kind=drama` 只走发行询价。新版本待审期间继续展示已通过旧版本；管理员下架的作品编辑或重新提交都不会自动恢复上架。`kind=script` 可同时提交 `scriptImport`（来源文件名、内容指纹、`bundle` 与 `scope`），服务端按稳定条目 ID 校验章节/片段/资料/配图引用，写入 `script_bundle_json`、`script_scope_json` 并同步旧字段；同一指纹重复导入不覆盖草稿。`sampleText`、`outlineContent`、`charactersContent`、`worldContent` 保留给旧作品阅读路径。
+- 剧本 TXT 导入：解析在前端完成（UTF-8/BOM/CRLF、`#`/`##`/`###` 区块、`第N集/章`、`【分镜NN】`、双井号字段），可编辑草稿再通过 `scriptImport` 保存；上传、识别、编辑与预览都不创建生成任务或购买订单。`POST /marketplace/script/preview` 以未购买买家视角返回与公开详情一致的公开投影；`GET /marketplace/listings/:id/script-assets/:resourceId?versionId=` 受控读取角色/场景配图，仅卖家、管理员、已购买该版本的买方和当前已通过版本中公开选中的配图可读，其他用户 404。
+- 独立阅读：`GET /marketplace/listings/:id` 详情对公开用户只返回结构化剧本的公开投影（`scriptBundle` 仅含已选章节/片段、资料与已启用配图）和公开计数；未公开的正文、标题、设定与图片不会出现在响应中。`/marketplace/read/:id` 五项目录（正文、大纲、角色、世界设定、作品信息）同时兼容旧字符串作品；购买后按授权记录 `listingVersionId` 返回成交版本的完整 `scriptBundle` 与正文，`scriptReadingVersion` 标明阅读版本。
+- 需求与接单：`POST /marketplace/requests` 发布需求，`POST /marketplace/requests/:id/applications` 申请，`POST /marketplace/requests/:id/select` 在需求、申请、订单、余额与流水同一事务内选定接单人并冻结预算；重复选定返回原订单，不会重复冻结。
+- 订单：`deliver`、`accept`、`revision`、`cancel`、`dispute` 的状态机由服务端校验。验收在订单状态、买方冻结、卖方入账与流水同一事务内结算；取消与争议退款同事务释放冻结；重复验收或重复处理返回 409。
+- 剧本购买：`POST /marketplace/listings/:id/purchase` 只支持已审核的 `script` 作品，请求头 `Idempotency-Key`（或请求体 `idempotencyKey`）保证同键重放返回原订单与授权凭证；`GET /marketplace/licenses/:id/content` 仅购买者可下载成交版本完整剧本；`POST /marketplace/licenses/:id/import` 优先按成交版本的结构化章节建档，旧作品按“第 N 集/章”拆分，重复调用不重复建档。先买 V1 再发布 V2 时，阅读、下载与导入仍固定 V1。
+- 成品剧询价：`POST /marketplace/listings/:id/inquiries` 发起询价，卖方 `reply`，双方可 `close`；首版不做线上成交，正式授权走线下合同。
+
+### 管理端 `/admin/marketplace`
+
+- `policy`：暂停/恢复新交易。暂停只阻止发布、申请、选定、购买与询价；已有订单仍可交付、返修、验收、取消、争议处理与释放。
+- `listings`、`requests`：审核列表与详情。`status=pending` 同时包含新作品、已通过作品的新版本和下架后重新提交；详情逐版本返回封面/样片 URL、试读、完整剧本、大纲/角色/世界设定、结构化 `scriptBundle`/`scriptScope`/公开投影/计数、权利来源与证明材料 URL，审核对象与版本一一对应。结构化剧本可在审核抽屉切换「完整稿件」与「买家视角」，并展示待审版本相对已通过版本的公开范围变化；退回必须填原因，已有通过版本继续展示。
+- `orders`、`orders/:id/resolve`：争议筛选与处理。`settle` 结算给卖方、`refund` 退回买方，均要求理由并写审计；状态、余额与流水同事务，重复处理返回 409。
+- `featured`：维护 `hero` / `rail_script` / `rail_request` / `grid` 槽位；`hero` 必须是带样片的已审核成品剧，需求只能放 `rail_request` 或 `grid`，失效项由用户端布局回退。
+- `ledger`、`grants`：按订单号、用户与订单状态对账；试点额度与现金充值、生成计费分开，流水类型为 `market_grant`、`market_escrow`、`market_settle`、`market_release`、`market_income`、`market_spend`，每条带唯一引用键，单次入账可追溯。

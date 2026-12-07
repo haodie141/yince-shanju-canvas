@@ -1,5 +1,5 @@
 import { App, Popover } from "antd";
-import { ArrowLeft, ChevronRight, CircleUserRound, History as HistoryIcon, Image as ImageIcon, PanelLeftClose, PanelLeftOpen, ShoppingBag, Video } from "lucide-react";
+import { ArrowLeft, ChevronRight, CircleUserRound, History as HistoryIcon, Image as ImageIcon, PanelLeftClose, PanelLeftOpen, ShoppingBag, Store, Video } from "lucide-react";
 import { LayoutGroup, motion, useReducedMotion } from "motion/react";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type CSSProperties } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
@@ -46,6 +46,7 @@ type WorkspaceNavGroup = {
 const COLLAPSED_TITLE_KEYS: Record<string, string> = {
     home: "nav.collapsed.home",
     projects: "nav.collapsed.projects",
+    marketplace: "nav.collapsed.marketplace",
     canvas: "nav.collapsed.canvas",
     assets: "nav.collapsed.assets",
     skills: "nav.collapsed.skills",
@@ -66,6 +67,7 @@ function buildNav(features: FeatureAvailability, t: TFunction): { groups: Worksp
                 { ...toolItem("assets", "/assets", t), title: t("nav.sidebar.assets") },
                 { ...toolItem("canvas", "/canvas", t), title: t("nav.sidebar.canvas") },
                 ...(features.shortDramaEnabled ? [{ ...toolItem("projects", "/projects", t), title: t("nav.sidebar.projects") }] : []),
+                ...(features.marketplaceEnabled ? [{ id: "marketplace", title: t("nav.sidebar.marketplace"), icon: Store, to: "/marketplace" }] : []),
                 ...(features.ecommerceEnabled ? [{ id: "ecommerce", title: t("nav.sidebar.ecommerce"), icon: ShoppingBag, to: "/ecommerce" }] : []),
             ],
         },

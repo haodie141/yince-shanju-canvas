@@ -5,6 +5,24 @@ description: 影策后端核心持久化表与状态边界
 
 # 后端数据库
 
+## 交易市场（Schema 104 / 105 / 106）
+
+版本 104 `marketplace_trade` 新建交易市场九张表，并为 `credit_ledger_entries` 补充 `market_order_id`；只建表、补列，不改写既有订单、积分和素材记录。版本 105 `marketplace_script_reader` 为 `market_listing_versions` 补充 `outline_content`、`characters_content`、`world_content`。版本 106 `marketplace_script_import` 再补充 `script_bundle_json`、`script_scope_json`，保存结构化剧本草稿、稳定条目标识、公开试读选择和配图资源引用；只补列，旧版本为空并继续走原字符串阅读路径。
+
+| 表 | 用途 | 关键边界 |
+| --- | --- | --- |
+| `market_listings` | 剧本 / 成品剧交易主体 | `status` 为 `draft / pending / approved / rejected / offline`；公开字段只来自 `current_version_id` 指向的已通过版本 |
+| `market_listing_versions` | 上架快照 | `(listing_id, version)` 唯一；新版本待审期间旧版本继续展示；`script_bundle_json` / `script_scope_json` 随版本固化，公开接口只按 `scope` 构造投影；`script_content` 只回给发布者、已购买买方与管理员；购买者按 `market_licenses.listing_version_id` 读取成交版本；权利来源与证明材料只回给发布者和管理员 |
+| `market_requests` | 制作需求 | 审核通过才进入接单大厅；选定接单人后 `status=awarded` 并写入 `selected_order_id` |
+| `market_applications` | 创作者申请 | `(request_id, seller_id)` 唯一，避免重复申请；选定后其余申请置为 `rejected` |
+| `market_orders` | 正式订单 | `order_no` 唯一；`(buyer_id, idempotency_key)` 唯一保证购买与选定幂等；成交快照固化版本、条款与验收条件 |
+| `market_deliveries` | 交付版本 | 每次交付递增 `version`；文件通过 `resource_ids_json` 关联本人已就绪资源 |
+| `market_licenses` | 授权凭证 | `order_id` 唯一；`import_project_id` 记录已导入的买方草稿，重试不重复建档 |
+| `market_inquiries` | 成品剧发行询价 | 首版只做询价与回复，不做线上成交 |
+| `market_featured_slots` | 精选槽位 | `(placement, item_kind, item_id)` 唯一，支持 `hero / rail_script / rail_request / grid`；失效项由用户端回退 |
+
+积分仍使用 `credit_accounts` 与 `credit_ledger_entries`，市场流水类型为 `market_grant`、`market_escrow`、`market_settle`、`market_release`、`market_income`、`market_spend`。`credit_ledger_entries.reference_key` 继续唯一，市场引用格式为 `market:grant:<grantId>`、`market:escrow:<orderId>`、`market:settle:<orderId>`、`market:release:<orderId>`、`market:spend:<orderId>`、`market:income:<orderId>（购买入账）`或`market:income:<orderId>:settle（验收入账）`，确保同一订单的冻结、结算、退回与收入只入账一次。订单状态、账户余额与流水在同一事务内更新；试点额度与现金充值、生成计费分开，可在后台按订单号追溯。
+
 ## 创作精选封面（Schema 103）
 
 版本 103 `featured_canvas_cover` 为 `featured_canvases` 增加自定义封面列，迁移只补列；旧记录 `cover_resource_id` 为空，继续显示视频首帧。

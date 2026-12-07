@@ -50,6 +50,7 @@ export const deDE: Messages = {
             switchUnavailable: "Warte, bis die aktuelle Erstellung abgeschlossen ist",
             home: "Erstellen",
             projects: "Kurzserien",
+            marketplace: "Marktplatz",
             ecommerce: "E-Commerce-Agent",
             canvas: "Freier Canvas",
             toolboxImage: "Bildgenerierung",
@@ -64,6 +65,7 @@ export const deDE: Messages = {
         collapsed: {
             home: "Start",
             projects: "Serien",
+            marketplace: "Markt",
             canvas: "Canvas",
             assets: "Assets",
             skills: "Skills",
@@ -73,6 +75,7 @@ export const deDE: Messages = {
         pageTitles: {
             home: "Erstellen",
             projects: "Kurzserien",
+            marketplace: "Marktplatz",
             canvas: "Freier Canvas",
             tasks: "Verlauf",
             assets: "Assets",

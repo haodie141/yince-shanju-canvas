@@ -29,6 +29,7 @@ const (
 	FeatureVideoWorkbench        = "videoWorkbench"
 	FeatureEcommerce             = "ecommerce"
 	FeatureEcommerceVideo        = "ecommerceVideo"
+	FeatureMarketplace           = "marketplace"
 )
 
 type FeatureAvailability struct {
@@ -47,6 +48,7 @@ type FeatureAvailability struct {
 	VideoWorkbenchEnabled        bool `json:"videoWorkbenchEnabled"`
 	EcommerceEnabled             bool `json:"ecommerceEnabled"`
 	EcommerceVideoEnabled        bool `json:"ecommerceVideoEnabled"`
+	MarketplaceEnabled           bool `json:"marketplaceEnabled"`
 }
 
 type PublicFeatureAvailability struct {
@@ -74,6 +76,8 @@ func DefaultFeatureAvailability() FeatureAvailability {
 		VideoWorkbenchEnabled:        false,
 		EcommerceEnabled:             false,
 		EcommerceVideoEnabled:        false,
+		// 交易涉及真实积分、授权与争议处理，未由运营明确开启前保持关闭。
+		MarketplaceEnabled: false,
 	}
 }
 
@@ -151,6 +155,8 @@ func (s *Service) FeatureEnabled(feature string) (bool, error) {
 		return value.EcommerceEnabled, nil
 	case FeatureEcommerceVideo:
 		return value.EcommerceVideoEnabled, nil
+	case FeatureMarketplace:
+		return value.MarketplaceEnabled, nil
 	default:
 		return false, errors.New("未知功能开放配置")
 	}
@@ -193,6 +199,8 @@ func (s *Service) RequireFeature(feature string) error {
 		return kernel.Forbidden("电商创作暂未开放")
 	case FeatureEcommerceVideo:
 		return kernel.Forbidden("电商视频暂未开放")
+	case FeatureMarketplace:
+		return kernel.Forbidden("交易市场暂未开放")
 	default:
 		return kernel.Forbidden("该功能暂未开放")
 	}

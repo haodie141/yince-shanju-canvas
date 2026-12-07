@@ -43,6 +43,7 @@ import {
     ShieldCheck,
     Smartphone,
     Sparkles,
+    Store,
     Sun,
     TicketCheck,
     ToggleLeft,
@@ -123,6 +124,7 @@ const adminNavigation: AdminNavigationGroup[] = [
         label: "创作与扩展",
         items: [
             { path: "/admin/featured", keywords: "精选 视频 首页 画布 模板", label: "创作精选", shortLabel: "精选", icon: <Clapperboard className="size-4" /> },
+            { path: "/admin/marketplace", keywords: "交易 市场 审核 精选 订单 争议 积分 对账", label: "交易市场", shortLabel: "市场", icon: <Store className="size-4" /> },
             { path: "/admin/workbench-tools", keywords: "工作台 工具 首页", label: "工作台工具", shortLabel: "工具", icon: <Shapes className="size-4" /> },
             { path: "/admin/prompt-templates", keywords: "提示词 模板 分镜 prompt", label: "提示词模板", shortLabel: "模板", icon: <MessageSquareText className="size-4" /> },
             { path: "/admin/pose-library", keywords: "姿势 动作 pose", label: "姿势库", shortLabel: "姿势", icon: <PersonStanding className="size-4" /> },

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { App, Button, Skeleton } from "antd";
 import { Switch } from "@/pages/admin/ui/controls";
-import { AlertTriangle, ArrowUpRight, Boxes, Clapperboard, Coins, CornerDownRight, History, ImageIcon, MonitorCog, PlugZap, Quote, RadioTower, RefreshCw, ShieldCheck, ShoppingBag, SlidersHorizontal, Sparkles, Video, Wallet } from "lucide-react";
+import { AlertTriangle, ArrowUpRight, Boxes, Clapperboard, Coins, CornerDownRight, History, ImageIcon, MonitorCog, PlugZap, Quote, RadioTower, RefreshCw, ShieldCheck, ShoppingBag, SlidersHorizontal, Sparkles, Store, Video, Wallet } from "lucide-react";
 
 import { Link } from "react-router";
 
@@ -25,7 +25,8 @@ type FeatureKey =
     | "imageWorkbenchEnabled"
     | "videoWorkbenchEnabled"
     | "ecommerceEnabled"
-    | "ecommerceVideoEnabled";
+    | "ecommerceVideoEnabled"
+    | "marketplaceEnabled";
 
 /** 跨分组的依赖：开关本身可以打开，但缺少这一项时功能只部分可用。 */
 type FeatureRequirement = { key: FeatureKey; effect: string };
@@ -62,6 +63,7 @@ const editableFeatureKeys: FeatureKey[] = [
     "videoWorkbenchEnabled",
     "ecommerceEnabled",
     "ecommerceVideoEnabled",
+    "marketplaceEnabled",
     "frontendModelsEnabled",
     "pluginCenterEnabled",
     "systemPluginsVisibleToUsers",
@@ -94,6 +96,15 @@ const featureGroups: FeatureGroup[] = [
                 location: "侧栏 · 视频生成",
                 description: "商品视频也需要开启。关闭后历史作品保留。",
                 icon: <Video className="size-4" aria-hidden="true" />,
+            },
+            {
+                key: "marketplaceEnabled",
+                title: "交易市场",
+                location: "侧栏 · 交易市场",
+                description: "关闭后隐藏入口并阻止市场写入；已有订单仍在管理后台处理，不触发生成计费或充值退款。",
+                icon: <Store className="size-4" aria-hidden="true" />,
+                requires: [{ key: "creditsEnabled", effect: "积分冻结与结算不可用" }],
+                link: { to: "/admin/marketplace", label: "交易市场管理" },
             },
             {
                 key: "ecommerceEnabled",
@@ -544,6 +555,7 @@ function toEditablePayload(features: FeatureAvailability) {
         videoWorkbenchEnabled: features.videoWorkbenchEnabled,
         ecommerceEnabled: features.ecommerceEnabled,
         ecommerceVideoEnabled: features.ecommerceVideoEnabled,
+        marketplaceEnabled: features.marketplaceEnabled,
         frontendModelsEnabled: features.frontendModelsEnabled,
         pluginCenterEnabled: features.pluginCenterEnabled,
         systemPluginsVisibleToUsers: features.systemPluginsVisibleToUsers,
@@ -572,6 +584,7 @@ function parseFeatureAvailability(value: unknown): FeatureAvailability {
         videoWorkbenchEnabled: record.videoWorkbenchEnabled as boolean,
         ecommerceEnabled: record.ecommerceEnabled as boolean,
         ecommerceVideoEnabled: record.ecommerceVideoEnabled as boolean,
+        marketplaceEnabled: record.marketplaceEnabled as boolean,
         frontendModelsEnabled: record.frontendModelsEnabled as boolean,
         pluginCenterEnabled: record.pluginCenterEnabled as boolean,
         systemPluginsVisibleToUsers: record.systemPluginsVisibleToUsers as boolean,

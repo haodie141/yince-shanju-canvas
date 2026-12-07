@@ -51,6 +51,7 @@ const (
 	FeatureVideoWorkbench              = app.FeatureVideoWorkbench
 	FeatureEcommerce                   = app.FeatureEcommerce
 	FeatureEcommerceVideo              = app.FeatureEcommerceVideo
+	FeatureMarketplace                 = app.FeatureMarketplace
 	ModelCatalogSourceSystem           = app.ModelCatalogSourceSystem
 	PaymentPluginAlipayPage            = app.PaymentPluginAlipayPage
 	PaymentPluginWeChatNative          = app.PaymentPluginWeChatNative

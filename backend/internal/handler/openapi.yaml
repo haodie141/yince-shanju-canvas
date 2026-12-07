@@ -4060,6 +4060,895 @@ paths:
           $ref: "#/components/responses/Error"
         "404":
           $ref: "#/components/responses/Error"
+  /marketplace/home:
+    get:
+      tags: [marketplace]
+      summary: 交易市场首页（一大两小、网格与需求）
+      description: 需登录且 marketplace 功能开启。返回 hero（带样片的成品剧）、script（剧本位）、request（制作需求位）、grid 精选网格和 requests；精选槽位失效时按已审核内容回退。scriptContent 只回给发布者本人与已购买该作品的买方。
+      responses:
+        "200":
+          $ref: "#/components/responses/Envelope"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+  /marketplace/policy:
+    get:
+      tags: [marketplace]
+      summary: 市场新交易开关
+      description: paused=true 时只阻止发布、申请、选定、购买与询价，已有订单的交付、返修、验收、取消、争议与释放继续可用。
+      responses:
+        "200":
+          $ref: "#/components/responses/Envelope"
+  /marketplace/listings:
+    get:
+      tags: [marketplace]
+      summary: 已审核上架作品列表
+      parameters:
+        - in: query
+          name: kind
+          schema: { type: string, enum: [script, drama] }
+        - in: query
+          name: q
+          schema: { type: string }
+        - in: query
+          name: sort
+          schema: { type: string, enum: [latest, price] }
+        - in: query
+          name: page
+          schema: { type: integer, minimum: 1 }
+        - in: query
+          name: pageSize
+          schema: { type: integer, maximum: 50 }
+      responses:
+        "200":
+          $ref: "#/components/responses/Envelope"
+    post:
+      tags: [marketplace]
+      summary: 新建作品（草稿或提交审核）
+      description: 提交审核需要封面、权利来源、剧本完整正文与大于 0 的积分价格；kind=script 仅支持非独家授权；kind=drama 只走询价。管理端审核通过前不会出现在公开列表。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MarketListingInput"
+      responses:
+        "200":
+          $ref: "#/components/responses/Envelope"
+        "400":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+  /marketplace/listings/{id}:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema: { type: string }
+    get:
+      tags: [marketplace]
+      summary: 作品详情（含试读样章与本人完整稿）
+      description: 未上架作品只有发布者和管理员可见；结构化剧本对公开用户只返回公开投影（已选章节/片段、资料与已启用配图），完整稿、权利来源和证明材料仅发布者本人返回；已购买买方按授权记录版本返回完整内容。
+      responses:
+        "200":
+          $ref: "#/components/responses/Envelope"
+        "404":
+          $ref: "#/components/responses/Error"
+    put:
+      tags: [marketplace]
+      summary: 修改作品并提交新版本
+      description: 新版本待审期间继续展示已通过的旧版本；管理员下架的作品编辑或提交都不会自动恢复上架。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MarketListingInput"
+      responses:
+        "200":
+          $ref: "#/components/responses/Envelope"
+        "400":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+  /marketplace/script/preview:
+    post:
+      tags: [marketplace]
+      summary: 卖家买家视角预览（不落库）
+      description: 用与公开详情一致的过滤规则返回公开投影；只包含公开选择中的章节、片段、资料与配图。上传、核对与预览均不创建任务或订单。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MarketScriptImportInput"
+      responses:
+        "200":
+          $ref: "#/components/responses/Envelope"
+        "400":
+          $ref: "#/components/responses/Error"
+  /marketplace/listings/{id}/script-assets/{resourceId}:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema: { type: string }
+      - in: path
+        name: resourceId
+        required: true
+        schema: { type: string }
+      - in: query
+        name: versionId
+        required: true
+        schema: { type: string }
+    get:
+      tags: [marketplace]
+      summary: 结构化剧本配图（受控读取）
+      description: 卖家、管理员、已购买该版本的买方，以及当前已通过版本中公开选中的配图可读；其他用户返回 404。
+      responses:
+        "200":
+          description: 图片文件
+        "404":
+          $ref: "#/components/responses/Error"
+  /marketplace/my/listings:
+    get:
+      tags: [marketplace]
+      summary: 我上架的作品（含草稿、待审、被退回与已下架）
+      responses:
+        "200":
+          $ref: "#/components/responses/Envelope"
+  /marketplace/requests:
+    get:
+      tags: [marketplace]
+      summary: 制作需求列表
+      parameters:
+        - in: query
+          name: mine
+          schema: { type: string, enum: ["1"] }
+          description: 传 1 返回我发布的需求（含未审核与已成交）
+        - in: query
+          name: q
+          schema: { type: string }
+      responses:
+        "200":
+          $ref: "#/components/responses/Envelope"
+    post:
+      tags: [marketplace]
+      summary: 发布制作需求
+      description: 预算必须大于 0，工期 1–365 天；参考件必须为本人资源。提交后待管理员审核，通过前不进入接单大厅。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MarketRequestInput"
+      responses:
+        "200":
+          $ref: "#/components/responses/Envelope"
+        "400":
+          $ref: "#/components/responses/Error"
+  /marketplace/requests/{id}:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema: { type: string }
+    get:
+      tags: [marketplace]
+      summary: 制作需求详情
+      responses:
+        "200":
+          $ref: "#/components/responses/Envelope"
+        "404":
+          $ref: "#/components/responses/Error"
+    put:
+      tags: [marketplace]
+      summary: 修改未成交需求
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MarketRequestInput"
+      responses:
+        "200":
+          $ref: "#/components/responses/Envelope"
+  /marketplace/requests/{id}/applications:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema: { type: string }
+    get:
+      tags: [marketplace]
+      summary: 需求方查看申请（含报价说明）
+      responses:
+        "200":
+          $ref: "#/components/responses/Envelope"
+        "403":
+          $ref: "#/components/responses/Error"
+    post:
+      tags: [marketplace]
+      summary: 创作者申请接单
+      description: 不能申请自己发布的需求；同一创作者重复申请返回已有申请。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                message: { type: string, maxLength: 800 }
+                portfolioResources: { type: array, items: { $ref: "#/components/schemas/MarketReferenceResource" } }
+      responses:
+        "200":
+          $ref: "#/components/responses/Envelope"
+        "400":
+          $ref: "#/components/responses/Error"
+  /marketplace/requests/{id}/select:
+    post:
+      tags: [marketplace]
+      summary: 选定接单人并冻结预算
+      description: 同一事务内校验需求状态、锁定申请、冻结买方可用积分并拒绝其余申请；重复选定返回原订单，不会重复冻结。
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [applicationId]
+              properties:
+                applicationId: { type: string }
+      responses:
+        "200":
+          $ref: "#/components/responses/Envelope"
+        "403":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+  /marketplace/orders:
+    get:
+      tags: [marketplace]
+      summary: 我的订单
+      parameters:
+        - in: query
+          name: role
+          schema: { type: string, enum: [buyer, seller] }
+        - in: query
+          name: q
+          schema: { type: string }
+      responses:
+        "200":
+          $ref: "#/components/responses/Envelope"
+  /marketplace/orders/{id}:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema: { type: string }
+    get:
+      tags: [marketplace]
+      summary: 订单详情（时间线、交付版本、授权与可用操作）
+      responses:
+        "200":
+          $ref: "#/components/responses/Envelope"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /marketplace/orders/{id}/deliver:
+    post:
+      tags: [marketplace]
+      summary: 接单方交付
+      description: 只允许 pending_delivery / revision 状态；交付说明或文件至少一项，文件必须为本人已上传资源。
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MarketDeliveryInput"
+      responses:
+        "200":
+          $ref: "#/components/responses/Envelope"
+        "409":
+          $ref: "#/components/responses/Error"
+  /marketplace/orders/{id}/accept:
+    post:
+      tags: [marketplace]
+      summary: 买方验收并结算
+      description: 冻结额度在订单、余额与流水同一事务内结算给卖方；重复验收返回 409。
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          $ref: "#/components/responses/Envelope"
+        "409":
+          $ref: "#/components/responses/Error"
+  /marketplace/orders/{id}/revision:
+    post:
+      tags: [marketplace]
+      summary: 买方发起返修
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [note]
+              properties:
+                note: { type: string, maxLength: 800 }
+      responses:
+        "200":
+          $ref: "#/components/responses/Envelope"
+        "409":
+          $ref: "#/components/responses/Error"
+  /marketplace/orders/{id}/cancel:
+    post:
+      tags: [marketplace]
+      summary: 交付前取消订单并释放冻结
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason: { type: string, maxLength: 800 }
+      responses:
+        "200":
+          $ref: "#/components/responses/Envelope"
+        "409":
+          $ref: "#/components/responses/Error"
+  /marketplace/orders/{id}/dispute:
+    post:
+      tags: [marketplace]
+      summary: 买卖双方发起争议
+      description: 交付前、待验收或返修状态可发起；进入 disputed 后只能由管理员结算或退回。
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: { type: string, maxLength: 800 }
+      responses:
+        "200":
+          $ref: "#/components/responses/Envelope"
+        "409":
+          $ref: "#/components/responses/Error"
+  /marketplace/listings/{id}/purchase:
+    post:
+      tags: [marketplace]
+      summary: 剧本非独家积分购买
+      description: 只支持已审核的 script 作品，不能购买自己的作品；请求头 Idempotency-Key（或请求体 idempotencyKey）用于幂等，同键重放返回原订单和授权凭证，可用积分不足返回 409。
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+        - in: header
+          name: Idempotency-Key
+          schema: { type: string, maxLength: 160 }
+      responses:
+        "200":
+          $ref: "#/components/responses/Envelope"
+        "400":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+  /marketplace/licenses/{id}:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema: { type: string }
+    get:
+      tags: [marketplace]
+      summary: 授权凭证与导入草稿记录
+      responses:
+        "200":
+          $ref: "#/components/responses/Envelope"
+        "403":
+          $ref: "#/components/responses/Error"
+  /marketplace/licenses/{id}/content:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema: { type: string }
+    get:
+      tags: [marketplace]
+      summary: 购买者下载完整剧本
+      description: 仅购买者本人可读；返回 text/plain 附件，Cache-Control private, no-store。
+      responses:
+        "200":
+          description: 剧本正文
+        "403":
+          $ref: "#/components/responses/Error"
+  /marketplace/licenses/{id}/import:
+    post:
+      tags: [marketplace]
+      summary: 已购剧本导入买方短剧草稿
+      description: 按“第 N 集/章”拆分章节并创建买方私有项目；重复调用返回已建档项目，不重复创建。
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          $ref: "#/components/responses/Envelope"
+        "400":
+          $ref: "#/components/responses/Error"
+  /marketplace/inquiries:
+    get:
+      tags: [marketplace]
+      summary: 成品剧询价列表
+      parameters:
+        - in: query
+          name: role
+          schema: { type: string, enum: [seller] }
+      responses:
+        "200":
+          $ref: "#/components/responses/Envelope"
+  /marketplace/listings/{id}/inquiries:
+    post:
+      tags: [marketplace]
+      summary: 对成品剧发起发行询价
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [message]
+              properties:
+                region: { type: string, maxLength: 200 }
+                purpose: { type: string, maxLength: 300 }
+                timeRange: { type: string, maxLength: 200 }
+                message: { type: string, maxLength: 1000 }
+      responses:
+        "200":
+          $ref: "#/components/responses/Envelope"
+        "400":
+          $ref: "#/components/responses/Error"
+  /marketplace/inquiries/{id}/reply:
+    post:
+      tags: [marketplace]
+      summary: 卖方回复询价
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reply]
+              properties:
+                reply: { type: string, maxLength: 1000 }
+      responses:
+        "200":
+          $ref: "#/components/responses/Envelope"
+  /marketplace/inquiries/{id}/close:
+    post:
+      tags: [marketplace]
+      summary: 关闭询价
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          $ref: "#/components/responses/Envelope"
+  /marketplace/listings/{id}/cover:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema: { type: string }
+      - in: query
+        name: versionId
+        schema: { type: string }
+    get:
+      tags: [marketplace]
+      summary: 受控读取作品封面
+      description: 登录用户可读已上架作品的封面；未上架作品仅发布者和管理员可读。支持 Range。
+      responses:
+        "200":
+          description: 图片资源
+        "404":
+          $ref: "#/components/responses/Error"
+  /marketplace/listings/{id}/preview:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema: { type: string }
+      - in: query
+        name: versionId
+        schema: { type: string }
+    get:
+      tags: [marketplace]
+      summary: 受控读取成品剧样片
+      responses:
+        "200":
+          description: 视频资源，支持 Range
+        "404":
+          $ref: "#/components/responses/Error"
+  /marketplace/requests/{id}/references/{resourceId}:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema: { type: string }
+      - in: path
+        name: resourceId
+        required: true
+        schema: { type: string }
+    get:
+      tags: [marketplace]
+      summary: 受控读取需求参考件
+      description: 需求审核通过期间登录用户可看；成交后只保留需求方访问。
+      responses:
+        "200":
+          description: 预览资源，支持 Range
+        "404":
+          $ref: "#/components/responses/Error"
+  /marketplace/orders/{id}/deliveries/{deliveryId}/resources/{resourceId}:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema: { type: string }
+      - in: path
+        name: deliveryId
+        required: true
+        schema: { type: string }
+      - in: path
+        name: resourceId
+        required: true
+        schema: { type: string }
+    get:
+      tags: [marketplace]
+      summary: 受控读取订单交付文件
+      description: 仅订单买卖双方与管理员可读，Cache-Control private, no-store。
+      responses:
+        "200":
+          description: 交付文件，支持 Range
+        "403":
+          $ref: "#/components/responses/Error"
+  /admin/marketplace/policy:
+    get:
+      tags: [marketplace]
+      summary: 管理端读取交易开关
+      responses:
+        "200":
+          $ref: "#/components/responses/Envelope"
+        "403":
+          $ref: "#/components/responses/Error"
+    put:
+      tags: [marketplace]
+      summary: 暂停或恢复新交易
+      description: 暂停只阻止新增交易，已有订单仍可交付、返修、验收、争议处理与释放；操作写入 admin_audit_events。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [paused]
+              properties:
+                paused: { type: boolean }
+      responses:
+        "200":
+          $ref: "#/components/responses/Envelope"
+  /admin/marketplace/listings:
+    get:
+      tags: [marketplace]
+      summary: 管理端作品审核列表
+      parameters:
+        - in: query
+          name: status
+          schema: { type: string, enum: [draft, pending, approved, rejected, offline] }
+          description: status=pending 包含“已有通过版本但新版本待审”和“下架后重新提交”的作品
+        - in: query
+          name: kind
+          schema: { type: string, enum: [script, drama] }
+        - in: query
+          name: q
+          schema: { type: string }
+      responses:
+        "200":
+          $ref: "#/components/responses/Envelope"
+        "403":
+          $ref: "#/components/responses/Error"
+  /admin/marketplace/listings/{id}:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema: { type: string }
+    get:
+      tags: [marketplace]
+      summary: 管理端作品详情（逐版本审阅材料）
+      description: versions 含每个版本的标题、封面/样片 URL、试读、完整剧本、权利来源与证明材料 URL，审核对象与版本一一对应。
+      responses:
+        "200":
+          $ref: "#/components/responses/Envelope"
+        "403":
+          $ref: "#/components/responses/Error"
+  /admin/marketplace/listings/{id}/review:
+    post:
+      tags: [marketplace]
+      summary: 审核作品版本
+      description: decision=approved 将该版本设为当前展示版本；rejected 必须填写原因，已有通过版本继续展示。审核写入审计。
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MarketReviewInput"
+      responses:
+        "200":
+          $ref: "#/components/responses/Envelope"
+        "409":
+          $ref: "#/components/responses/Error"
+  /admin/marketplace/listings/{id}/offline:
+    post:
+      tags: [marketplace]
+      summary: 下架作品
+      description: 下架后停止新成交、不再出现在公开列表与精选；已有订单不受影响。卖家编辑或重新提交都需要管理员再次审核才能恢复。
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: { type: string, maxLength: 800 }
+      responses:
+        "200":
+          $ref: "#/components/responses/Envelope"
+  /admin/marketplace/listings/{id}/proofs/{resourceId}:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema: { type: string }
+      - in: path
+        name: resourceId
+        required: true
+        schema: { type: string }
+    get:
+      tags: [marketplace]
+      summary: 管理员读取权利证明材料
+      responses:
+        "200":
+          description: 证明材料，支持 Range
+        "403":
+          $ref: "#/components/responses/Error"
+  /admin/marketplace/requests:
+    get:
+      tags: [marketplace]
+      summary: 管理端需求审核列表
+      parameters:
+        - in: query
+          name: status
+          schema: { type: string, enum: [draft, pending, approved, rejected, awarded, closed] }
+        - in: query
+          name: q
+          schema: { type: string }
+      responses:
+        "200":
+          $ref: "#/components/responses/Envelope"
+        "403":
+          $ref: "#/components/responses/Error"
+  /admin/marketplace/requests/{id}:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema: { type: string }
+    get:
+      tags: [marketplace]
+      summary: 管理端需求详情（含保密说明）
+      responses:
+        "200":
+          $ref: "#/components/responses/Envelope"
+  /admin/marketplace/requests/{id}/review:
+    post:
+      tags: [marketplace]
+      summary: 审核制作需求
+      description: 通过后进入接单大厅；退回必须填写原因。审核写入审计。
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [decision]
+              properties:
+                decision: { type: string, enum: [approved, rejected] }
+                note: { type: string, maxLength: 800 }
+      responses:
+        "200":
+          $ref: "#/components/responses/Envelope"
+        "409":
+          $ref: "#/components/responses/Error"
+  /admin/marketplace/orders:
+    get:
+      tags: [marketplace]
+      summary: 管理端订单与争议列表
+      parameters:
+        - in: query
+          name: kind
+          schema: { type: string, enum: [request, script, drama] }
+        - in: query
+          name: status
+          schema: { type: string, enum: [pending_delivery, pending_acceptance, revision, completed, cancelled, disputed, refunded] }
+        - in: query
+          name: disputed
+          schema: { type: string, enum: ["1"] }
+        - in: query
+          name: q
+          schema: { type: string }
+      responses:
+        "200":
+          $ref: "#/components/responses/Envelope"
+  /admin/marketplace/orders/{id}/resolve:
+    post:
+      tags: [marketplace]
+      summary: 处理争议（结算或退回）
+      description: 仅 disputed 订单可处理；action=settle 结算给卖方，refund 退回买方。订单状态、余额与流水同一事务，重复处理返回 409，理由与处理人写入审计。
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action, note]
+              properties:
+                action: { type: string, enum: [settle, refund] }
+                note: { type: string, maxLength: 800 }
+      responses:
+        "200":
+          $ref: "#/components/responses/Envelope"
+        "409":
+          $ref: "#/components/responses/Error"
+  /admin/marketplace/featured:
+    get:
+      tags: [marketplace]
+      summary: 读取精选槽位与失效原因
+      responses:
+        "200":
+          $ref: "#/components/responses/Envelope"
+    put:
+      tags: [marketplace]
+      summary: 保存精选槽位
+      description: placement 支持 hero / rail_script / rail_request / grid。hero 必须是带样片的已审核成品剧，rail_script 只能是剧本，需求只能放在 rail_request 或 grid；失效项由用户端回退。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [slots]
+              properties:
+                slots:
+                  type: array
+                  items:
+                    type: object
+                    required: [placement, itemKind, itemId]
+                    properties:
+                      placement: { type: string, enum: [hero, rail_script, rail_request, grid] }
+                      itemKind: { type: string, enum: [listing, request] }
+                      itemId: { type: string }
+                      sort: { type: integer }
+      responses:
+        "200":
+          $ref: "#/components/responses/Envelope"
+        "400":
+          $ref: "#/components/responses/Error"
+  /admin/marketplace/ledger:
+    get:
+      tags: [marketplace]
+      summary: 积分对账
+      description: 按订单号、用户或订单状态查询市场流水；含试点发放、冻结、结算、释放、收入与扣减，AvailableAfter/ReservedAfter 可对齐用户端钱包。
+      parameters:
+        - in: query
+          name: orderNo
+          schema: { type: string }
+        - in: query
+          name: userId
+          schema: { type: string }
+        - in: query
+          name: status
+          schema: { type: string, enum: [pending_delivery, pending_acceptance, revision, completed, cancelled, disputed, refunded] }
+      responses:
+        "200":
+          $ref: "#/components/responses/Envelope"
+  /admin/marketplace/grants:
+    post:
+      tags: [marketplace]
+      summary: 发放交易市场试点额度
+      description: 与现金充值、生成计费分开，流水类型 market_grant；单次 1–100 积分，原因必填，写入审计。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [userId, amountMicrocredits, reason]
+              properties:
+                userId: { type: string }
+                amountMicrocredits: { type: integer, minimum: 1000000, maximum: 100000000 }
+                reason: { type: string, maxLength: 500 }
+      responses:
+        "200":
+          $ref: "#/components/responses/Envelope"
+        "400":
+          $ref: "#/components/responses/Error"
 components:
   parameters:
     AgentRunID:
@@ -5007,6 +5896,207 @@ components:
                 - provider_request_failed
                 - model_catalog_mismatch
                 - invalid_model_selection
+    MarketLicenseTerms:
+      type: object
+      properties:
+        kind: { type: string, enum: [non_exclusive] }
+        territory: { type: string }
+        term: { type: string }
+        channels: { type: string }
+        adaptation: { type: string }
+        sublicense: { type: boolean }
+    MarketDramaMeta:
+      type: object
+      properties:
+        episodes: { type: integer }
+        language: { type: string }
+        releaseStatus: { type: string }
+        regions: { type: array, items: { type: string } }
+        channels: { type: array, items: { type: string } }
+    MarketReferenceResource:
+      type: object
+      required: [resourceId]
+      properties:
+        resourceId: { type: string }
+        kind: { type: string }
+        url: { type: string }
+    MarketListingInput:
+      type: object
+      required: [kind, title]
+      properties:
+        kind: { type: string, enum: [script, drama] }
+        title: { type: string, maxLength: 160 }
+        summary: { type: string, maxLength: 1000 }
+        coverResourceId: { type: string }
+        previewResourceId: { type: string }
+        sampleText: { type: string }
+        scriptContent: { type: string }
+        outlineContent: { type: string, description: 故事大纲，公开展示 }
+        charactersContent: { type: string, description: 角色介绍，公开展示 }
+        worldContent: { type: string, description: 世界设定，公开展示 }
+        scriptImport:
+          allOf:
+            - $ref: "#/components/schemas/MarketScriptImportInput"
+          description: 剧本 TXT 结构化草稿；提交后服务端按公开范围构造公开投影并写回旧字段
+        rightsSource: { type: string }
+        rightsProofResourceIds: { type: array, items: { type: string } }
+        priceMicrocredits: { type: integer, description: 微积分，1 积分 = 1000000 }
+        licenseTerms: { $ref: "#/components/schemas/MarketLicenseTerms" }
+        dramaMeta: { $ref: "#/components/schemas/MarketDramaMeta" }
+        submit: { type: boolean }
+    MarketScriptImportInput:
+      type: object
+      required: [sourceHash, bundle, scope]
+      properties:
+        sourceName: { type: string, description: 原始 TXT 文件名 }
+        sourceHash: { type: string, description: 文本内容指纹；同一文件重复导入不覆盖已编辑草稿 }
+        bundle:
+          $ref: "#/components/schemas/MarketScriptBundle"
+        scope:
+          $ref: "#/components/schemas/MarketScriptScope"
+    MarketScriptBundle:
+      type: object
+      description: 结构化剧本草稿。章节与条目使用稳定 ID；服务端只接受本人已上传完成的配图资源。
+      properties:
+        sourceName: { type: string }
+        sourceHash: { type: string }
+        importedAt: { type: string }
+        planning:
+          type: object
+          properties:
+            scriptName: { type: string }
+            oneLine: { type: string }
+            outline: { type: string }
+        chapters:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              number: { type: integer }
+              title: { type: string }
+              text: { type: string, description: 完整正文；公开接口只返回选中章节或片段 }
+              blocks:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id: { type: string }
+                    text: { type: string }
+              shots:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id: { type: string }
+                    index: { type: integer }
+                    characters: { type: array, items: { type: string } }
+                    scene: { type: string }
+                    props: { type: array, items: { type: string } }
+                    camera: { type: string }
+                    prompt: { type: string }
+                    sound: { type: string }
+                    timeRange: { type: string }
+              wordCount: { type: integer }
+              needsReview: { type: boolean }
+        outlineEpisodes:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              number: { type: integer }
+              title: { type: string }
+              text: { type: string }
+              needsReview: { type: boolean }
+        outlineNodes:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              title: { type: string }
+              text: { type: string }
+        characters:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              name: { type: string }
+              role: { type: string }
+              description: { type: string }
+              imageResourceId: { type: string }
+              needsReview: { type: boolean }
+        worldItems:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              kind: { type: string, enum: [worldview, scene, prop, relation] }
+              name: { type: string }
+              description: { type: string }
+              imageResourceId: { type: string }
+              needsReview: { type: boolean }
+        unrecognizedLines:
+          type: array
+          items:
+            type: object
+            properties:
+              line: { type: integer }
+              text: { type: string }
+              section: { type: string }
+        warnings: { type: array, items: { type: string } }
+    MarketScriptScope:
+      type: object
+      description: 公开试读选择。未选中的章节、片段、资料和图片不会随公众接口返回。
+      properties:
+        chapters:
+          type: object
+          additionalProperties:
+            type: object
+            properties:
+              mode: { type: string, enum: [full, fragment] }
+              startBlockId: { type: string }
+              endBlockId: { type: string }
+        outlineEpisodes: { type: array, items: { type: string } }
+        outlineNodes: { type: array, items: { type: string } }
+        storyOutlinePublic: { type: boolean }
+        planningPublic: { type: boolean }
+        characters: { type: array, items: { type: string } }
+        characterImages: { type: array, items: { type: string } }
+        worldItems: { type: array, items: { type: string } }
+        worldImages: { type: array, items: { type: string } }
+    MarketRequestInput:
+      type: object
+      required: [title, budgetMicrocredits, durationDays]
+      properties:
+        title: { type: string, maxLength: 160 }
+        summary: { type: string, maxLength: 1000 }
+        category: { type: string, maxLength: 60 }
+        deliverableSpec: { type: string, maxLength: 1000 }
+        durationDays: { type: integer, minimum: 1, maximum: 365 }
+        revisionScope: { type: string, maxLength: 500 }
+        budgetMicrocredits: { type: integer, minimum: 1 }
+        referenceResources: { type: array, items: { $ref: "#/components/schemas/MarketReferenceResource" } }
+        confidentialNotes: { type: string }
+        submit: { type: boolean }
+    MarketDeliveryInput:
+      type: object
+      properties:
+        kind: { type: string, enum: [text, file, project] }
+        note: { type: string, maxLength: 800 }
+        content: { type: string }
+        resources: { type: array, items: { $ref: "#/components/schemas/MarketReferenceResource" } }
+      description: content 与 resources 至少一项；resources 必须为交付人本人已上传完成的资源。
+    MarketReviewInput:
+      type: object
+      required: [decision]
+      properties:
+        versionId: { type: string, description: 审核作品版本时必填 }
+        decision: { type: string, enum: [approved, rejected] }
+        note: { type: string, maxLength: 800, description: 退回时必须填写原因 }
   responses:
     ModelQuote:
       description: 当前参数对应的费用报价，位于信封 data.quote

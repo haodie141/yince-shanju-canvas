@@ -13,7 +13,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const CurrentSchemaVersion int64 = 103
+const CurrentSchemaVersion int64 = 106
 
 const baselineSchemaChecksum = "sha256:open-ai-canvas-schema-v1-20260830"
 const schemaMigrationAppliedAtIndexChecksum = "sha256:schema-migrations-applied-at-index-v2-20260830"
@@ -369,6 +369,63 @@ var schemaMigrations = []migration{
 		// 只为精选补充自定义封面列；旧记录封面为空，仍显示视频首帧。
 		return tx.AutoMigrate(&model.FeaturedCanvas{})
 	}},
+	{version: 104, name: "marketplace_trade", checksum: "sha256:marketplace-trade-v104-20261203", apply: migrateMarketplace},
+	{version: 105, name: "marketplace_script_reader", checksum: "sha256:marketplace-script-reader-v105-20261204", apply: migrateMarketplaceScriptReader},
+	{version: 106, name: "marketplace_script_import", checksum: "sha256:marketplace-script-import-v106-20261204", apply: migrateMarketplaceScriptImport},
+}
+
+// migrateMarketplaceScriptImport 为 TXT 结构化剧本保存可编辑草稿和公开试读选择。
+func migrateMarketplaceScriptImport(tx *gorm.DB) error {
+	if !tx.Migrator().HasTable(&model.MarketListingVersion{}) {
+		return nil
+	}
+	for _, field := range []string{"ScriptBundleJSON", "ScriptScopeJSON"} {
+		if tx.Migrator().HasColumn(&model.MarketListingVersion{}, field) {
+			continue
+		}
+		if err := tx.Migrator().AddColumn(&model.MarketListingVersion{}, field); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// migrateMarketplaceScriptReader 为剧本阅读页补充大纲、角色和世界设定；
+// 只补列，旧版本这些字段为空，阅读页显示占位说明。
+func migrateMarketplaceScriptReader(tx *gorm.DB) error {
+	if !tx.Migrator().HasTable(&model.MarketListingVersion{}) {
+		return nil
+	}
+	for _, field := range []string{"OutlineContent", "CharactersContent", "WorldContent"} {
+		if tx.Migrator().HasColumn(&model.MarketListingVersion{}, field) {
+			continue
+		}
+		if err := tx.Migrator().AddColumn(&model.MarketListingVersion{}, field); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// migrateMarketplace 建立交易市场独立表，并为积分流水补充市场订单关联列。
+// 只新增表/列，不改写既有生成计费、充值订单和余额记录。
+func migrateMarketplace(tx *gorm.DB) error {
+	if !tx.Migrator().HasColumn(&model.CreditLedgerEntry{}, "MarketOrderID") {
+		if err := tx.Migrator().AddColumn(&model.CreditLedgerEntry{}, "MarketOrderID"); err != nil {
+			return err
+		}
+	}
+	return tx.AutoMigrate(
+		&model.MarketListing{},
+		&model.MarketListingVersion{},
+		&model.MarketRequest{},
+		&model.MarketApplication{},
+		&model.MarketOrder{},
+		&model.MarketDelivery{},
+		&model.MarketLicense{},
+		&model.MarketInquiry{},
+		&model.MarketFeaturedSlot{},
+	)
 }
 
 func migrateCanvasShareSnapshots(tx *gorm.DB) error {

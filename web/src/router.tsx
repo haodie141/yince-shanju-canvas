@@ -48,6 +48,7 @@ const PromptModerationLogsPage = lazyAdminPage(() => import("@/pages/admin/setti
 const ThirdPartySettingsPage = lazyAdminPage(() => import("@/pages/admin/settings/libtv-settings-page"));
 const WorkbenchToolsPage = lazyAdminPage(() => import("@/pages/admin/workbench-tools/workbench-tools-page"));
 const FeaturedPage = lazyAdminPage(() => import("@/pages/admin/featured/featured-page"));
+const MarketplaceAdminPage = lazyAdminPage(() => import("@/pages/admin/marketplace/marketplace-page"));
 const PoseLibraryAdminPage = lazyAdminPage(() => import("@/pages/admin/pose-library/pose-library-page"));
 const SystemUpdatePage = lazyAdminPage(() => import("@/pages/admin/settings/system-update-page"));
 const SystemPerformancePage = lazyAdminPage(() => import("@/pages/admin/settings/system-performance-page"));
@@ -76,6 +77,10 @@ const TasksPage = workspaceRoutePages.tasks;
 const ProjectsPage = workspaceRoutePages.projects;
 const ProjectDetailPage = workspaceRoutePages.projectDetail;
 const ProjectCreatePage = workspaceRoutePages.projectCreate;
+const MarketplacePage = workspaceRoutePages.marketplace;
+const MarketplaceOrdersPage = workspaceRoutePages.marketplaceOrders;
+const MarketplaceReaderPage = workspaceRoutePages.marketplaceReader;
+const MarketplacePublishPage = workspaceRoutePages.marketplacePublish;
 const SettingsPage = workspaceRoutePages.settings;
 const ReferralPage = workspaceRoutePages.referral;
 const AdminReferralPage = lazyAdminPage(() => import("@/pages/admin/referral/referral-admin-page"));
@@ -226,6 +231,38 @@ export const router = createBrowserRouter([
                 ),
             },
             { path: "/projects/:projectId/*", element: <Navigate to=".." relative="path" replace /> },
+            {
+                path: "/marketplace",
+                element: (
+                    <RequireAuth>
+                        <RequireFeature feature="marketplaceEnabled">{deferred(<MarketplacePage />)}</RequireFeature>
+                    </RequireAuth>
+                ),
+            },
+            {
+                path: "/marketplace/orders",
+                element: (
+                    <RequireAuth>
+                        <RequireFeature feature="marketplaceEnabled">{deferred(<MarketplaceOrdersPage />)}</RequireFeature>
+                    </RequireAuth>
+                ),
+            },
+            {
+                path: "/marketplace/publish",
+                element: (
+                    <RequireAuth>
+                        <RequireFeature feature="marketplaceEnabled">{deferred(<MarketplacePublishPage />)}</RequireFeature>
+                    </RequireAuth>
+                ),
+            },
+            {
+                path: "/marketplace/read/:id",
+                element: (
+                    <RequireAuth>
+                        <RequireFeature feature="marketplaceEnabled">{deferred(<MarketplaceReaderPage />)}</RequireFeature>
+                    </RequireAuth>
+                ),
+            },
             { path: "/canvas", element: <RequireAuth>{deferred(<CanvasPage />)}</RequireAuth> },
             {
                 path: "/canvas/:id",
@@ -262,6 +299,7 @@ export const router = createBrowserRouter([
                     { path: "plugins", element: <AdminPluginsPage /> },
                     { path: "workbench-tools", element: <WorkbenchToolsPage /> },
                     { path: "featured", element: <FeaturedPage /> },
+                    { path: "marketplace", element: <MarketplaceAdminPage /> },
                     { path: "pose-library", element: <PoseLibraryAdminPage /> },
                     { path: "skills", element: <AdminSkillsPage /> },
                     { path: "skills/:skillId/edit", element: <AdminSkillWorkbenchPage /> },

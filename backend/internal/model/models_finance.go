@@ -21,6 +21,7 @@ type CreditLedgerEntry struct {
 	AvailableAfterMicrocredits int64            `json:"availableAfterMicrocredits"`
 	ReservedAfterMicrocredits  int64            `json:"reservedAfterMicrocredits"`
 	BillingOrderID             string           `json:"billingOrderId,omitempty" gorm:"index;size:36"`
+	MarketOrderID              string           `json:"marketOrderId,omitempty" gorm:"index;size:36"`
 	PaymentOrderID             string           `json:"paymentOrderId,omitempty" gorm:"index;size:36"`
 	RedeemCodeID               string           `json:"redeemCodeId,omitempty" gorm:"index;size:36"`
 	ActorUserID                string           `json:"actorUserId,omitempty" gorm:"index;size:36"`

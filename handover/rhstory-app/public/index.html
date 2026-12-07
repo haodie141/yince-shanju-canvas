@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AI 短剧工厂 · 一键成片 / 成片转会</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand"><span class="brand-mark">AI</span>短剧工厂</div>
+  <div class="sub" style="color:var(--faint);font-size:13px">成片转会工作台</div>
+  <nav class="topnav" id="topnav">
+    <button class="nav-item" data-view="story">创作工作台</button>
+    <button class="nav-item active" data-view="remake">成片转会</button>
+    <button class="nav-item" data-view="film" hidden>成片工作台</button>
+    <button class="nav-item" data-view="assets" hidden>资产库</button>
+    <button class="nav-item" data-view="projects" hidden>项目管理</button>
+    <button class="nav-item" data-view="records" hidden>任务记录</button>
+  </nav>
+  <div class="topbar-right">
+    <div class="balance" id="balance">余额 <b>--</b></div>
+  </div>
+</header>
+
+<!-- ============ 成片工作台（隐藏） ============ -->
+<div class="view" id="view-film" hidden>
+  <div class="stepper" id="film-stepper">
+    <div class="step" data-k="import"><i></i>导入分集</div>
+    <div class="step" data-k="assets"><i></i>提取资产</div>
+    <div class="step" data-k="asset_images"><i></i>美术设定</div>
+    <div class="step" data-k="storyboard"><i></i>生成分镜</div>
+    <div class="step" data-k="shot_images"><i></i>镜头图</div>
+    <div class="step" data-k="videos"><i></i>镜头视频</div>
+    <div class="step" data-k="film"><i></i>导出成片</div>
+  </div>
+
+  <main class="cols">
+    <section class="col">
+      <div class="card" id="platform-note">
+        <div class="hint" style="margin:0;color:var(--gold)">⚠ 平台「提取资产」服务当前故障中（平台侧问题，非本站）：一键成片会停在第二步。可用「资产库」手动创建资产继续创作，或稍后在失败任务上点「断点续跑」。</div>
+      </div>
+      <div class="card">
+        <h2>剧本</h2>
+        <textarea id="script" placeholder="粘贴标准影视剧本…&#10;&#10;四要素格式：&#10;第一场&#10;场景：内景 公交车 - 深夜&#10;人物：陈默、小雨&#10;动作提示：…&#10;陈默：（低声自语）…&#10;&#10;不要出现「第X镜」「镜头」等分镜词" spellcheck="false"></textarea>
+        <div class="field-row">
+          <label>剧名<input id="title" type="text" maxlength="255" placeholder="短剧标题"></label>
+          <label>画幅<select id="aspect">
+            <option value="9:16">9:16 竖屏</option>
+            <option value="16:9">16:9 横屏</option>
+            <option value="1:1">1:1</option>
+            <option value="4:3">4:3</option>
+            <option value="3:4">3:4</option>
+          </select></label>
+          <label>镜头数上限<input id="max-shots" type="number" min="0" max="200" value="0" title="0 = 全部"></label>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>画风<button class="link-btn" id="style-open" type="button">选择画风</button><button class="link-btn" id="style-reset" type="button">恢复默认</button></h2>
+        <div class="style-current" id="style-current">默认（跟随平台推荐）</div>
+        <div class="field-row">
+          <label>资产生图引擎<select id="asset-img-app"></select></label>
+          <label>镜头生图引擎<select id="shot-img-app"></select></label>
+          <label>视频引擎<select id="vid-app"></select></label>
+        </div>
+      </div>
+
+      <button id="btn-go" class="btn-primary">开始生成成片</button>
+      <div class="hint">导入分集 → 提取资产 → 美术设定 → 分镜 → 镜头图/视频 → 成片，全程自动；生视频为大头费用，先用「镜头数上限」小样试跑。</div>
+    </section>
+
+    <section class="col">
+      <div class="card" id="film-progress-card">
+        <h2>生成进度</h2>
+        <div class="run-info" id="run-info">尚未开始</div>
+        <div class="logs" id="logs"></div>
+      </div>
+      <div class="card" id="film-assets-card" hidden>
+        <h2>资产 · 美术设定</h2>
+        <div class="asset-grid" id="asset-grid"></div>
+      </div>
+      <div class="card" id="film-shots-card" hidden>
+        <h2>分镜产出</h2>
+        <div id="scenes"></div>
+      </div>
+      <div class="card" id="film-panel" hidden>
+        <h2>成片</h2>
+        <video id="film-player" controls></video>
+        <div><a id="film-dl" class="btn-primary like-a" download>下载成片</a></div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<!-- ============ 成片转会 ============ -->
+<div class="view" id="view-remake">
+  <div class="stepper" id="remake-stepper">
+    <div class="step" data-k="slicing"><i></i>切片</div>
+    <div class="step" data-k="creating"><i></i>建镜</div>
+    <div class="step" data-k="submitting"><i></i>挂参考</div>
+    <div class="step" data-k="generating"><i></i>逐镜转会</div>
+    <div class="step" data-k="merging"><i></i>拼接成片</div>
+  </div>
+
+  <main class="cols">
+    <section class="col">
+      <div class="card">
+        <h2>① 上传成片</h2>
+        <input type="file" id="remake-file" accept="video/mp4,.mp4">
+        <div class="hint">mp4 格式，自动按下方切片长度切分（每段 ≤15 秒，平台限制）。</div>
+      </div>
+
+      <div class="card">
+        <h2>② 台词（可选，强烈推荐）</h2>
+        <div class="hint">上传后按切片自动分段；为每段填写目标语言台词（翻译稿按段粘贴），转会时模型将逐字按台词开口说话并匹配口型。不填则按"含义一致"自由演绎。</div>
+        <div id="dialogue-list"><div class="hint">上传成片后自动出现分段输入框。</div></div>
+      </div>
+
+      <div class="card">
+        <h2>③ 人物参考<button class="link-btn" id="lib-refresh" type="button">刷新库</button></h2>
+        <label class="check-line"><input type="checkbox" id="auto-cast" checked> 自动匹配：未手动选择时，AI 自动从库中挑选/生成欧美主角</label>
+        <div class="lib-wall" id="lib-wall"></div>
+        <div class="field-row" style="margin-top:10px">
+          <button class="btn-ghost" id="cast-gen-btn" type="button">+ AI 生成人物</button>
+          <button class="btn-ghost" id="cast-up-btn" type="button">+ 上传人物图</button>
+          <input type="file" id="cast-up-file" accept="image/png,image/jpeg,image/webp" hidden>
+        </div>
+        <div class="hint" id="cast-picked-hint">未选择时走自动匹配。</div>
+        <div id="cast-gen-form" hidden>
+          <div class="field-row">
+            <label>名称<input id="cast-gen-name" type="text" placeholder="如：男主-霸总"></label>
+          </div>
+          <label class="block-label">外观描述（英文效果更佳）<textarea id="cast-gen-prompt" class="tall-auto" placeholder="Handsome Western male lead, around 28 years old..."></textarea></label>
+          <button class="btn-ghost" id="cast-gen-submit" type="button" style="margin-top:8px">生成并加入库（约 ¥0.8/张）</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>④ 音色参考（可选）</h2>
+        <input type="file" id="remake-voice" accept="audio/mpeg,audio/wav,.mp3,.wav">
+        <div class="hint">目标语言的配音样本，超过 15 秒自动裁剪到 13 秒（平台限制 2~15 秒）。不传则模型自选音色。</div>
+      </div>
+
+      <div class="card">
+        <h2>⑤ 转会参数</h2>
+        <div class="field-row">
+          <label>目标语言<select id="remake-lang">
+            <option value="en">英语（美式口音）</option>
+            <option value="ja">日语</option>
+            <option value="ko">韩语</option>
+            <option value="zh">中文普通话</option>
+          </select></label>
+          <label>未选人物时角色<select id="remake-cast">
+            <option value="true">换成欧美人物形象</option>
+            <option value="false">保持原人物</option>
+          </select></label>
+          <label>切片(秒)<select id="remake-slice">
+            <option value="5">5 秒（推荐）</option>
+            <option value="8">8 秒</option>
+            <option value="12">12 秒</option>
+          </select></label>
+          <label>只转前 N 段<input id="remake-max" type="number" min="0" max="200" value="4" title="0 = 全部"></label>
+          <label class="grow">视频引擎<select id="remake-app"></select></label>
+        </div>
+        <label class="block-label">自定义生成指令（可选，留空自动组装）<textarea id="remake-prompt" class="tall-auto" placeholder="留空 = 按上面的语言/人物设定自动组装指令（画面复刻 + 角色替换 + 换语言 + 口型匹配）"></textarea></label>
+      </div>
+
+      <button id="btn-remake" class="btn-primary">开始转会</button>
+      <div class="hint" id="remake-hint"></div>
+    </section>
+
+    <section class="col">
+      <div class="card">
+        <h2>转会进度</h2>
+        <div class="run-info" id="remake-info">尚未开始</div>
+        <div class="logs" id="remake-logs"></div>
+        <div class="seg-list" id="remake-segs"></div>
+      </div>
+      <div class="card" id="remake-seg-videos-card" hidden>
+        <h2>分段结果预览</h2>
+        <div class="shot-grid" id="remake-seg-videos"></div>
+      </div>
+      <div class="card" id="remake-result-panel" hidden>
+        <h2>转会成片</h2>
+        <video id="remake-player" controls></video>
+        <div><a id="remake-dl" class="btn-primary like-a" download>下载转会成片</a></div>
+      </div>
+      <div class="card" id="remake-history-panel">
+        <h2>转会任务记录</h2>
+        <div id="remake-history"></div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<!-- ============ 创作工作流 ============ -->
+<div class="view" id="view-story" hidden>
+  <div class="stepper" id="story-stepper">
+    <div class="step" data-k="idea"><i></i>一句话创意</div>
+    <div class="step" data-k="script"><i></i>AI 剧本</div>
+    <div class="step" data-k="assets"><i></i>资产生成</div>
+    <div class="step" data-k="shots"><i></i>分镜拆解</div>
+    <div class="step" data-k="producing"><i></i>视频生成</div>
+    <div class="step" data-k="done"><i></i>成片</div>
+  </div>
+  <div class="card" id="story-idea-card" style="margin:0 24px 12px">
+    <h2>⚡ 一句话成片</h2>
+    <textarea id="story-idea" class="tall-auto" placeholder="一句话描述你的短剧创意，例如：深夜末班公交车上，男主发现车上的神秘女人竟是十年前他没能救下的人，一张被烧穿的照片揭开尘封往事…"></textarea>
+    <div class="field-row">
+      <label>画风<select id="story-idea-style"><option value="">默认</option></select></label>
+      <label>成片时长<select id="story-idea-upto">
+        <option value="3">约 15 秒（3 镜）</option>
+        <option value="8">约 40 秒（8 镜）</option>
+        <option value="12" selected>约 1 分钟（12 镜）</option>
+        <option value="0">全部镜头</option>
+      </select></label>
+      <button class="btn-ghost" id="story-idea-go" type="button">⚡ 开始一键成片</button>
+    </div>
+    <div class="hint">全自动接力：平台 AI 写完整剧本 → 提取资产生成形象图 → 拆分镜提示词 → 逐镜生成视频（自有 API）→ 拼接成片。下方三栏+时间轴实时展示每一步结果。</div>
+  </div>
+  <div class="story-topbar">
+    <button class="btn-ghost" id="story-new" type="button">＋ 新建创作</button>
+    <input id="story-title" type="text" placeholder="剧名" style="width:180px">
+    <select id="story-aspect">
+      <option value="9:16">9:16 竖屏</option>
+      <option value="16:9">16:9</option>
+    </select>
+    <span class="hint" id="story-llm-hint" style="margin:0"></span>
+    <span style="flex:1"></span>
+    <label style="flex-direction:row;align-items:center;gap:6px;display:flex;color:var(--dim);font-size:12px">视频模型
+      <select id="story-video-model" style="max-width:220px"><option value="video-fast">极速版（默认）</option></select>
+    </label>
+    <button id="btn-story-produce" class="primary like-btn" hidden style="padding:8px 18px;font-size:13px">🎬 生成成片</button>
+  </div>
+
+  <main class="story-grid">
+    <!-- 左：剧本 -->
+    <section class="card story-col">
+      <h2>剧本<button class="link-btn" id="story-manual-toggle" type="button" hidden>手动粘贴</button></h2>
+      <div class="chat-box" id="story-chat"></div>
+      <div class="field-row">
+        <input id="story-chat-input" placeholder="描述创意：题材/人物/冲突…" style="flex:1">
+        <button class="btn-ghost" id="story-send" type="button">发送</button>
+      </div>
+      <button class="btn-ghost" id="story-adopt" type="button" hidden style="margin-top:8px">✅ 采用上一条回复为剧本</button>
+      <textarea id="story-script-manual" class="tall-auto" hidden placeholder="直接粘贴完整剧本（四要素格式）…"></textarea>
+      <button class="btn-ghost" id="story-script-save" type="button" hidden style="margin-top:8px">确认剧本</button>
+      <div class="hint" id="story-script-hint"></div>
+    </section>
+
+    <!-- 中：镜头提示词 -->
+    <section class="card story-col">
+      <h2>视频生成提示词<button class="link-btn" id="story-shots-gen" type="button" hidden>AI 生成镜头</button></h2>
+      <div class="hint" id="story-shots-hint" style="margin-top:-6px;margin-bottom:8px">点镜头卡选中；点右侧资产图把它引用到选中镜头。</div>
+      <div id="story-shots"></div>
+    </section>
+
+    <!-- 右：资产面板 -->
+    <section class="card story-col">
+      <h2>资产面板<button class="link-btn" id="story-extract" type="button" hidden>AI 提取</button></h2>
+      <div class="field-row" style="margin-bottom:8px">
+        <label class="grow">生图模型<select id="story-img-model">
+          <option value="doubao-seedream-5.0-pro" selected>Seedream-5.0-pro（默认）</option>
+          <option value="doubao-seedream-5.0-flash">Seedream-5.0-flash（更快）</option>
+          <option value="doubao-seedream-5.5">Seedream-5.5（多图融合）</option>
+          <option value="">平台 NANO 生图</option>
+        </select></label>
+      </div>
+      <div id="story-assets"></div>
+      <div class="field-row" style="margin-top:10px">
+        <button class="btn-ghost" id="story-asset-add-btn" type="button">＋ 资产</button>
+        <button class="btn-ghost" id="story-voice-btn" type="button">＋ 音色</button>
+        <input type="file" id="story-voice-file" accept="audio/mpeg,audio/wav,.mp3,.wav" hidden>
+      </div>
+      <div id="story-asset-form" hidden>
+        <div class="field-row">
+          <label>名称<input id="asset-form-name" type="text"></label>
+          <label>类型<select id="asset-form-type">
+            <option value="CHARACTER">角色</option>
+            <option value="SCENE">场景</option>
+            <option value="PROP">道具</option>
+          </select></label>
+        </div>
+        <label class="block-label">外观描述（用于 AI 生图）<textarea id="asset-form-desc" class="tall-auto"></textarea></label>
+        <button class="btn-ghost" id="asset-form-submit" type="button" style="margin-top:8px">创建并生成形象图</button>
+      </div>
+    </section>
+  </main>
+
+  <!-- 时间轴 -->
+  <div class="card timeline-card">
+    <div class="timeline-head"><b>时间轴</b><span class="hint" id="story-timeline-meta" style="margin:0"></span></div>
+    <div class="timeline" id="story-timeline"></div>
+  </div>
+
+  <main class="cols">
+    <section class="col">
+      <div class="card"><h2>进度</h2><div class="run-info" id="story-info">尚未开始</div><div class="logs" id="story-logs"></div></div>
+    </section>
+    <section class="col">
+      <div class="card" id="story-final-card" hidden>
+        <h2>成片</h2>
+        <video id="story-player" controls></video>
+        <div><a id="story-dl" class="btn-primary like-a" download>下载成片</a></div>
+      </div>
+      <div class="card"><h2>创作历史</h2><div id="story-history"></div></div>
+    </section>
+  </main>
+</div>
+
+<!-- ============ 资产库 ============ -->
+<div class="view" id="view-assets" hidden>
+  <main class="cols single">
+    <section class="col">
+      <div class="card">
+        <h2>参考素材库<button class="link-btn" id="lib-refresh2" type="button">刷新</button><button class="link-btn" id="lib-gen2" type="button">+ AI 生成人物</button></h2>
+        <div class="lib-wall" id="lib-wall2"></div>
+        <div class="hint">全局人物参考图（AI 生成的欧美化角色设定），所有转会任务共享复用；点缩略图右上角 ✕ 可删除。</div>
+      </div>
+      <div class="card">
+        <h2>选择项目</h2>
+        <div class="field-row">
+          <label class="grow">项目<select id="asset-project"><option value="">加载中…</option></select></label>
+          <label class="grow">剧集<select id="asset-episode"><option value="">先选项目</option></select></label>
+          <button id="asset-load" class="btn-ghost">载入</button>
+        </div>
+        <div class="hint">项目来自平台账号（含成片与转会任务创建的项目）。</div>
+      </div>
+      <div class="card" id="assets-card" hidden>
+        <h2>资产<button class="link-btn" id="asset-create" type="button">+ 创建资产</button></h2>
+        <div class="asset-grid" id="lib-asset-grid"></div>
+      </div>
+      <div class="card" id="lib-shots-card" hidden>
+        <h2>镜头</h2>
+        <div class="field-row" style="margin:0 0 10px">
+          <label class="check-line" style="margin:0"><input type="checkbox" id="shots-all"> 全选镜头</label>
+          <button class="btn-ghost" id="batch-img" type="button">批量重生成图</button>
+          <button class="btn-ghost" id="batch-vid" type="button">批量重拍视频</button>
+        </div>
+        <div class="shot-grid" id="lib-shot-grid"></div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<!-- ============ 项目管理 ============ -->
+<div class="view" id="view-projects" hidden>
+  <main class="cols single">
+    <section class="col">
+      <div class="card">
+        <h2>平台项目<button class="link-btn" id="proj-refresh" type="button">刷新</button></h2>
+        <div class="hint">删除项目不可恢复（含其下全部剧集/资产/镜头）。测试产生的项目可在此清理。</div>
+        <div id="proj-list"></div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<!-- ============ 任务记录 ============ -->
+<div class="view" id="view-records" hidden>
+  <main class="cols single">
+    <section class="col">
+      <div class="card">
+        <h2>费用概览</h2>
+        <div id="usage-box" class="hint">加载中…</div>
+      </div>
+      <div class="card"><h2>成片任务</h2><div id="history"></div></div>
+      <div class="card"><h2>转会任务</h2><div id="remake-history"></div></div>
+    </section>
+  </main>
+</div>
+
+<!-- 画风选择弹层 -->
+<div class="modal-mask" id="style-modal" hidden>
+  <div class="modal">
+    <div class="modal-head">
+      <h2>选择画风</h2>
+      <input id="style-search" type="text" placeholder="搜索画风名称…">
+      <button class="icon-btn" id="style-close" type="button">✕</button>
+    </div>
+    <div class="style-wall" id="style-wall"></div>
+  </div>
+</div>
+
+<div class="toast-wrap" id="toast"></div>
+<footer>RunningHub 开放 API 驱动 · 生视频为主要费用项 · API Key 仅存服务端</footer>
+<script src="app.js"></script>
+</body>
+</html>

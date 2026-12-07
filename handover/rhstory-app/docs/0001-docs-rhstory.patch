@@ -1,0 +1,346 @@
+From 38f2c1b172ee4b30e10f3d66ca068fc1654c1373 Mon Sep 17 00:00:00 2001
+From: rhstory-dev <dev@rhstory.local>
+Date: Mon, 7 Dec 2026 12:05:11 +0800
+Subject: [PATCH] =?UTF-8?q?docs(rhstory):=20=E4=B8=80=E9=94=AE=E6=88=90?=
+ =?UTF-8?q?=E7=89=87=E5=A5=97=E5=A3=B3=E7=BD=91=E7=AB=99=E5=BC=80=E5=8F=91?=
+ =?UTF-8?q?=E6=97=A5=E5=BF=97=E3=80=81=E5=AE=9E=E7=8E=B0=E5=8E=9F=E7=90=86?=
+ =?UTF-8?q?=E4=B8=8E=E5=BD=93=E5=89=8D=E9=97=AE=E9=A2=98=E4=BA=A4=E6=8E=A5?=
+ =?UTF-8?q?=E6=96=87=E6=A1=A3?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+- DEVLOG.md: 2026-12-05~07 完整时间线（RunningHub跑通→转会→创作工作流→自有API迁移）+ 8条关键踩坑
+- ARCHITECTURE.md: 双供应商架构、能力来源矩阵、一键成片主流程、状态机设计
+- ISSUES.md: P0阻塞（平台欠费/提资产故障/对口型无通道）+ 后续处理方向 + 凭据位置
+- rhstory-app-README.md: 功能与启动说明
+---
+ handover/rhstory/ARCHITECTURE.md       | 60 ++++++++++++++++
+ handover/rhstory/DEVLOG.md             | 46 ++++++++++++
+ handover/rhstory/ISSUES.md             | 52 ++++++++++++++
+ handover/rhstory/README.md             | 30 ++++++++
+ handover/rhstory/rhstory-app-README.md | 96 ++++++++++++++++++++++++++
+ 5 files changed, 284 insertions(+)
+ create mode 100755 handover/rhstory/ARCHITECTURE.md
+ create mode 100755 handover/rhstory/DEVLOG.md
+ create mode 100755 handover/rhstory/ISSUES.md
+ create mode 100644 handover/rhstory/README.md
+ create mode 100755 handover/rhstory/rhstory-app-README.md
+
+diff --git a/handover/rhstory/ARCHITECTURE.md b/handover/rhstory/ARCHITECTURE.md
+new file mode 100755
+index 0000000..1b02281
+--- /dev/null
++++ b/handover/rhstory/ARCHITECTURE.md
+@@ -0,0 +1,60 @@
++# 实现原理与架构
++
++## 总体架构
++
++```
++浏览器（public/：原生 HTML/JS/CSS，零框架）
++   │  fetch /api/*
++   ▼
++Node 服务端（server.js，端口 3311，零第三方 npm 依赖，API Key 仅服务端）
++   │
++   ├── lib/rh.js        RunningHub 开放API客户端（鉴权/轮询/上传/multipart）
++   ├── lib/pipeline.js  「平台一键」状态机（剧本导入→平台全链路，依赖平台服务健康）
++   ├── lib/story.js     「创作工作流」状态机（一句话→剧本→资产→分镜→视频→成片）★主线
++   ├── lib/remake.js    「成片转会」状态机（中文成片→切片→换语言/换人→拼接）
++   ├── lib/llm.js       LLM 抽象层（OpenAI 兼容，config.llm 配置后启用对话生成剧本）
++   ├── lib/ark.js       火山方舟 Seedream 生图（用户自有 API）
++   ├── lib/shanju.js    影作视频 API（用户自有 API，双端点）
++   ├── lib/library.js   全局参考素材库（人物图/音频，跨任务复用）
++   └── runs/            每次运行的状态快照（断点续跑依据）
++```
++
++## 两个模式的能力来源矩阵
++
++| 能力 | 实现方式 | 能力来源 |
++|---|---|---|
++| 一句话→完整剧本 | `POST /project-generations {idea}` → 轮询 → `GET /episodes/{id}/script/versions[/{vid}]` 读回正文 | **RunningHub 平台 AI 编剧** |
++| 剧本对话式迭代 | lib/llm.js（OpenAI 兼容 chat） | **自有 LLM**（config.llm 配置后启用；未配置时降级为手动粘贴剧本） |
++| 资产清单提取 | LLM JSON 提取；未配置时本地规则解析（四要素/工业剧本两种格式的正则状态机） | **自有规则 + 可插拔 LLM** |
++| 资产形象图 | Seedream-5.0-pro/flash/5.5（ark API，默认 pro，网站内自选）；备用平台 NANO T2I | **自有 Ark API** |
++| 场次/镜头管理 | 平台 `POST /episodes/{id}/scenes`、`POST /scenes/{id}/shots`、PATCH 编辑 | **RunningHub 平台** |
++| 分镜拆解 + 提示词 | lib/story.js `naiveSplitShots` 规则状态机（场次→动作节拍→镜头，台词归镜），每镜提示词生成时组装（画面+资产一致性指令+台词逐字指令） | **自有规则 + 可插拔 LLM** |
++| 资产库匹配 | 每镜 `refs` 数组记录引用的资产，生成时按序挂为参考图 1/2/…；未指定则自动引用全部形象图 | **自有** |
++| 音频/配音 | edge-tts 中文 TTS（按镜台词），atempo 对齐镜时长 | **自有**（可换火山 TTS） |
++| 对口型 | 影作 `reference_audio`（参考音频驱动口型）+ 首帧 image；注意：此方式画面为重绘 | **影作 API** |
++| 视频生成 | 影作双端点：通用（video-fast/cinema/overseas/seedance2.0，1-15s）+ jimeng（Seedance_2.5_flash，4-30s，Base64 参考图） | **自有影作 API** |
++| 转会（成片换语言/换人） | ffmpeg 切片 ≤15s → 平台 shot 挂"视频+人物图+音频"参考 → 平台素材模式生成 → 拼接 | **RunningHub 平台**（需平台余额） |
++| 中文配音替换 | edge-tts 按镜配音 → ffmpeg `-map 0:v -map 1:a -c:v copy` 换音轨 → concat | **自有**（画面零改动） |
++| 拼接 | ffmpeg concat demuxer（产片前强制删除旧分段文件） | **自有** |
++| 可视化 | 六步步骤条 / 三栏工作台（剧本·提示词·资产）/ 底部时间轴 / 实时日志 / 分段预览，全部读 `runs/story_*/state.json` | **自有** |
++
++## 一键成片主流程（创作工作流）
++
++```
++用户输入一句话创意 + 画风 + 时长档（镜头数上限）
++  → [1] POST /project-generations（平台AI编剧）→ 轮询 → 读剧本正文（可视化：步骤条2）
++  → [2] 剧本确认 → 规则/LLM 提取资产清单 → Seedream 生图（步骤条3，资产面板实时刷新）
++  → [3] 拆镜（30镜上限）→ 每镜提示词卡可编辑（步骤条4，时间轴展示）
++  → [4] produce：per-shot 影作提交（参考图=该镜引用的资产形象图，音频=可选 TTS/上传音色）
++       → 并行轮询 → 下载各镜 → ffmpeg 拼接 → final.mp4（步骤条5/6）
++```
++
++状态机支持断点续跑：每步产物落盘 `runs/story_{id}/state.json`，任何阶段失败/中断后重调 `produce`/`autoRun` 会跳过已完成部分。
++
++## 关键设计决策
++
++1. **双供应商架构**：RunningHub（剧本/生图/镜头管理/转会）+ 自有 API（Seedream 生图/影作视频），`config.json → videoProvider/imgProvider` 一键切换。供应商故障（如平台提资产故障、余额耗尽）时主链路不中断。
++2. **状态机 + 落盘**：所有长任务（平台异步任务/影作任务/TTS）的中间态持久化，服务重启后从断点继续，已完成阶段不重复计费。
++3. **规则优先的拆镜器**：不依赖 LLM 也能拆镜（保证无 Key 可用），LLM 配置后自动升级为 AI 拆镜。
++4. **资产入库复用**：每步产物（角色形象图/TTS 音频/分段视频）写入 `library.json` + `assets_store/`，跨创作复用。
++5. **音轨替换而非对口型重绘**：中文配音需求最终以 `-c:v copy` 换音轨实现（画面像素级保留），因为当前所有可用的视频生成 API 都做不到"保留原画面只改口型"。
+diff --git a/handover/rhstory/DEVLOG.md b/handover/rhstory/DEVLOG.md
+new file mode 100755
+index 0000000..2367d86
+--- /dev/null
++++ b/handover/rhstory/DEVLOG.md
+@@ -0,0 +1,46 @@
++# AI 短剧工厂（rhstory-app）开发日志
++
++> 项目：基于 RunningHub AI漫剧开放 API + 自有影作视频 API 的套壳网站
++> 周期：2026-12-05 ~ 2026-12-07
++> 交付：`rhstory-app/`（零依赖 Node 18+ 单服务），一句话一键成片 + 成片转会双模式
++
++## 时间线
++
++### Day 1（12-05）RunningHub API 跑通与套壳起步
++
++- **API 摸底**：从 story.runninghub.cn 前端 JS chunk（CifTY5rk.js）解析出完整 OpenAPI 规范（16 组 98 端点），确定一键成片流水线：`project-imports → asset-extractions → assets/{id}/image-generations → storyboards → shot-image-generations → shot-video-generations → films`。
++- **鉴权/计费确认**：企业 Key（Bearer），余额 ¥100，限流 20 QPS；64 位整数以字符串返回；列表接口 cursor 分页。
++- **关键发现 1（剧本格式）**：平台 `script-detections` 会把含"第X镜/镜头"字样的文本判为分镜脚本，导致资产提取失败。剧本必须为标准影视剧本四要素（场景/人物/动作提示/对白）。
++- **关键发现 2（阻塞）**：平台 `ASSET_EXTRACT`（提资产）服务持续 FAILED（`DRAMA_REQUEST_FAILED 资产提取失败`）。10 次对照实验排除全部我方变量（新旧项目/长短剧本/有无画风/显式 PUT script/episode 级与项目级接口），确认平台侧故障，未扣费。**该故障贯穿全程未恢复**，倒逼出"手动建场次/镜头"绕行路径。
++- **套壳网站 v1**：零依赖 Node（`server.js + lib/rh.js + lib/pipeline.js + public/`），一键成片状态机、断点续跑、失败重试、306 画风选择器、媒体代理。
++
++### Day 1 下午 转会模式（成片→换语言/换人）
++
++- **能力验证**：扒原站 `/ai-comic/repaint` 前端，确认原站有完整 remake 内部接口族（`/aivideo/remake/*`：上传→解析→对白/身份确认→换声→逐镜重生成→导出），但 **Open API 未暴露任何 remake 端点**。
++- **开放 API 替代路径跑通**：手动建 project→episode→scene→shot（绕开 ASSET_EXTRACT），`POST /files`（purpose=VIDEO）挂镜头参考，`SEEDANCE_2_FAST` 素材模式 + `promptOverride` 生成。**硬限制：参考视频/音频单个 2~15 秒**。
++- **实测**：12s 中文片段 → 5.1s 英文重演，画面相似度 73%（无关帧基线 38%），~165s/镜。
++- **转会网站化（v2/v3）**：上传成片→ffmpeg 切片（≤15s）→逐段挂"视频+人物图+音频"三类参考→逐镜转会→拼接。人物参考库（22 张 AI 生成欧美化角色）+ 音色参考（超 15s 自动裁 13s）+ 自动匹配。
++
++### Day 2（12-06）创作工作流 + 自有 API 接入
++
++- **平台 AI 编剧接入**：`POST /project-generations {idea}`——一句话创意 → 平台 AI 写完整剧本并自动建项目/分集；剧本正文经 `GET /episodes/{id}/script/versions[/{versionId}]` 读回。**这是平台提供的唯一 LLM 能力，免费额度内**。
++- **分镜拆解器自研**（平台 storyboards 接口依赖故障中的提资产）：兼容两种剧本格式的规则拆解器——标准四要素（场景：/动作提示：）+ 工业剧本（`1-2 晨 内 祠堂院子` 场次头 + `△` 动作行 + `角色名：台词`），台词归前一镜，30 镜上限。
++- **额度危机**：视频生成延迟结算导致账面余额与实际不符，SEEDANCE/H3 系列全部报 `605 余额不足`。**决策：切换自有影作 API**。
++- **影作 API（api.shanju.media）全链路跑通**：admin 建客户→充值→发 Key。双端点：
++  - `/v1/video/generations`：video-fast（极速版 ¥0.06/s@768p）/cinema-a/b/overseas-a/b/seedance2.0/2.5 系列，1-15s，reference_images 1-9 + reference_audio
++  - `/v1/jimeng/video/generations`：Seedance_2.5_flash 专用，4-30s，参考图须 Base64（即梦拉不动外链签名 URL），**提交返回 HTTP 202 也算受理**
++- **Seedream 生图接入**：火山方舟 `ark /api/plan/v3/images/generations`（Seedream-5.0-pro/flash/5.5 自选，默认 pro；size 最小面积 921600px），替代平台 NANO 生图（¥0.76/张）。
++- **三份成片交付**：15.4s / 40.4s（8 镜整集）/ 64.0s，全部走网站一键流程（平台剧本+Seedream 生图+影作出片），总成本约 ¥7.4。
++- **音频中文替换定案**：用户否决视频模型"首帧延续重绘"（画面走样）；影作无 replace/lipsync 产品（全部价格档实测）；GPU6 LatentSync 服务器 SSH 下线。**定案=音轨替换**：edge-tts 中文配音（atempo 压速对齐镜时长）→ ffmpeg `-c:v copy` 换音轨 → 画面像素级不动。台词语言参数化（`dialogueLang` 默认中文，修复英文版根因——原模板写死"用英语自然说出"）。
++- **资产入库**：`library.json` 扩展 audio/clips 类别 + `assets_store/`，各步产物（31 角色形象图/4 段 TTS 配音/6 段分段视频）入库可复用。
++
++## 关键踩坑清单（按杀伤力排序）
++
++1. **RunningHub 视频扣费是延迟结算**：账面余额不实时反映，bills 也滞后，直到 `605 余额不足` 才发现欠费。
++2. **影作 jimeng 提交返回 HTTP 202**：也是受理（task 已创建并预扣费），只认 200 会丢任务。
++3. **即梦拒绝外链签名 URL 参考图**：统一下载转 Base64 传入。
++4. **拼接前必须删除旧 shot/out/final 文件**：旧文件复用导致成片时长/内容不更新（两个模块都修过）。
++5. **CSS `display` 覆盖 `hidden` 属性**：弹层关不掉（`.modal-mask[hidden]{display:none!important}` 修复）。
++6. **镜号/idx/TTS 文件名三方编号错位**：配对必须以 state 的 `outFile` 权威映射为准（踩坑三次）。
++7. **URL 查询串中文必须编码**，否则请求挂起无响应。
++8. **平台剧本格式检测**：剧本含"镜头"字样会被判为分镜脚本，资产提取失败。
+diff --git a/handover/rhstory/ISSUES.md b/handover/rhstory/ISSUES.md
+new file mode 100755
+index 0000000..f456a5e
+--- /dev/null
++++ b/handover/rhstory/ISSUES.md
+@@ -0,0 +1,52 @@
++# 当前问题与后续处理清单（交接同事）
++
++## P0 阻塞项
++
++### 1. RunningHub 平台余额耗尽（欠费状态）
++- 现象：任何视频生成任务（SEEDANCE/HAILUO H3/H3 RH Enhanced）提交即报 `605 您的账户余额不足`；账面显示 ¥10 但实际为延迟结算欠费。账单（GET /bills）滞后不反映视频扣费。
++- 影响：**转会模式整体不可用**（转会完全依赖平台素材模式生成）；创作工作流不受影响（已切自有 API）。
++- 处理：① 充值 RunningHub 企业账号（账号 13276480637，Key 在 config.json）后转会恢复；② 或长期方案：将转会也迁移到影作 API（需解决"输入视频+参考图"的 img2video 通道，影作当前仅支持图生视频，不支持视频参考）。
++- 附失败任务号（向平台客服反馈提资产故障时可一并问）：tk_2XH8t0sAOO1、tk_2XH99pdVY2b、tk_2XH86lbpgri、tk_2XH7VSaCLT8
++
++### 2. 平台 ASSET_EXTRACT（提取资产）服务故障
++- 现象：`ASSET_EXTRACT`/`PROJECT_REEXTRACT` 任务运行数十秒~数分钟后 FAILED（`DRAMA_REQUEST_FAILED 资产提取失败`），2026-12-05 起持续。PROJECT_IMPORT 等其他 LLM 任务正常，失败未扣费。
++- 影响：平台式"确认剧本+拆场次"不可用；创作工作流已用自有规则拆解器绕行，平台转会流程的首步仍依赖它。
++- 处理：向 RunningHub 客服反馈；恢复后创作工作流可选重新启用平台提取。
++
++### 3. 对口型（音频驱动口型替换）无可用通道
++- 已实测并排除：影作无 replace/lipsync 产品（全部价格档 400/402 实测）；jimeng 端点 reference_audios 字段被网关 400 拒绝；RunningHub 素材模式+音频=重绘画面（用户已否决）；GPU6 LatentSync 服务器 SSH 不可达（27.115.18.166:18159 banner 超时，疑似下线）。
++- 当前替代：音轨替换（画面不动，口型不对齐）。成片8 为该方案样例。
++- 后续方向：① GPU6 恢复后部署 LatentSync/Wav2Lip 做真对口型；② 或采购对口型 SaaS（如 HeyGen API 类）；③ 或推动影作补充 replace/lipsync 产品。
++
++## P1 体验/质量问题
++
++### 4. TTS 音色单一
++- 当前 edge-tts `zh-CN-YunyangNeural` 单音色，多角色对话无区分，情感平淡。
++- 方向：火山 TTS 情感音色（按角色分配）、或影作/即梦的音色克隆；台词-音色映射存资产库。
++
++### 5. 分镜拆解为规则版
++- `naiveSplitShots` 正则状态机能覆盖四要素/工业剧本，但提示词质量依赖剧本原文，缺少景别/运镜的专业化改写。
++- 方向：配置 LLM（config.llm）后走 AI 拆镜（代码已预留，`generateShots` 自动升级）。
++
++### 6. 生成画面角色一致性
++- 跨镜角色一致性靠"每镜挂同一批资产形象图"近似保证，Seedream 形象图之间的角色长相仍有漂移。
++- 方向：角色首帧链（上一镜尾帧作下一镜 first_frame，jimeng 支持）已在影作能力范围内，未实现。
++
++### 7. 前端单文件体量
++- app.js 约 1100 行原生 JS，多视图状态混杂。
++- 方向：如需长期迭代建议拆模块或迁移 Vite+框架；当前零依赖方案便于交付运行。
++
++## P2 待办
++
++- [ ] 启动网站.bat 在无 Node 环境机器上的安装引导
++- [ ] 影作 API Key 轮换与余额监控告警（当前手动 admin 充值）
++- [ ] 转会模式迁移影作（依赖其视频参考能力上线）
++- [ ] 音频资产在资产库前端 UI 的展示（library.json 已有 audio/clips 数据，前端只展示 cast）
++- [ ] project-generations 的 stylePresetId 与多集剧本支持（当前只取第 1 集）
++
++## 账号/凭据位置
++
++- RunningHub Key：`config.json → apiKey`（账户 13276480637）
++- 影作 API：admin（api.shanju.media，充值/客户管理）→ 客户 duanju_factory → Key `config.json → shanju.apiKey`（客户余额充值走 admin 接口，需 Cookie+X-CSRF-Token+Idempotency-Key）
++- 火山方舟（Seedream 生图）：`config.json → ark.apiKey`
++- LLM（未配置）：`config.json → llm`
+diff --git a/handover/rhstory/README.md b/handover/rhstory/README.md
+new file mode 100644
+index 0000000..efa81e9
+--- /dev/null
++++ b/handover/rhstory/README.md
+@@ -0,0 +1,30 @@
++# rhstory 套壳网站（AI 短剧工厂）——开发日志与交接文档
++
++本目录是「AI 短剧工厂」套壳网站（rhstory-app）的**历史开发日志、实现原理与当前问题**，供后续同事接手处理。
++
++## 背景
++
++rhstory-app 是基于 RunningHub AI漫剧开放 API 搭建的套壳网站（一键成片 + 成片转会），后因平台余额耗尽与提资产服务故障，逐步迁移为混合架构：**RunningHub（平台 AI 编剧/镜头管理/生图备选）+ 自有 API（火山 Seedream 生图 + 影作视频生成）**。完整代码在本机 `E:\video project\youtube视频工作\rhstory-app\`（零依赖 Node 18+，`node server.js` 即启动，端口 3311）。
++
++## 文档索引
++
++| 文件 | 内容 |
++|---|---|
++| DEVLOG.md | 2026-12-05 ~ 12-07 完整开发时间线 + 关键踩坑清单（8 条按杀伤力排序） |
++| ARCHITECTURE.md | 总体架构、双供应商能力来源矩阵、一键成片主流程、状态机与设计决策 |
++| ISSUES.md | 当前问题（P0：平台欠费/提资产故障/对口型无通道）+ 后续处理方向 + 账号凭据位置 |
++| rhstory-app-README.md | 网站功能说明与启动方式（原文档） |
++
++## 给接手同事的三句话
++
++1. **主线已通**：一句话创意 → 平台 AI 剧本 → Seedream-pro 生图 → 规则拆镜 → 影作出片 → 拼接，全流程已实测出片（15s/40s/64s 三档）。
++2. **卡点在供应商**：RunningHub 欠费（转会模式瘫痪）+ 平台提资产故障（已绕行）；对口型替换无可用 API（详见 ISSUES P0-3）。
++3. **代码即文档**：`lib/story.js` 是主线状态机，`runs/story_*/state.json` 是断点续跑的真相源；关键坑都在 DEVLOG 的踩坑清单里。
++
++## 已交付成片（本机转会测试目录）
++
++- 成片1~3：一键成片三档（15.4s / 40.4s / 64.0s，影作极速版）
++- 成片4~5：一句话一键成片（平台 AI 原创剧本）
++- 成片6：Seedream 形象图版
++- 成片7：《锅比枪重》seedance2.5-flash 1 分钟版
++- 成片8：《锅比枪重》中文配音版（音轨替换，画面零改动）
+diff --git a/handover/rhstory/rhstory-app-README.md b/handover/rhstory/rhstory-app-README.md
+new file mode 100755
+index 0000000..c81f9dc
+--- /dev/null
++++ b/handover/rhstory/rhstory-app-README.md
+@@ -0,0 +1,96 @@
++# AI 短剧工厂（rhstory-app）— RunningHub AI漫剧 API 套壳网站
++
++对齐 RH 剧场设计语言的深色工作台。四个视图：**成片工作台**（剧本→成片全流程）、**成片转会**（中文成片→换语言/换欧美人物/对口型）、**资产库**（跨项目管理资产与镜头 + 全局参考素材库）、**任务记录**。
++
++## 启动（Windows）
++
++```bash
++cd "E:\video project\youtube视频工作\rhstory-app"
++node server.js
++# 浏览器打开 http://localhost:3311
++```
++
++要求：Node 18+、**FFmpeg**（转会模式需要，加入 PATH）、零第三方 npm 依赖。
++
++## 成片转会（🔁 完整工作流）
++
++1. **① 上传成片** mp4（自动切片，每段 ≤15 秒——平台对视频参考的硬限制）
++2. **② 人物参考**（三种来源）：
++   - **参考素材库点选**：预置 22 张 AI 生成的欧美化角色设定图（霸总/学生/御姐/反派/保镖/护士/母亲等短剧常见类型），全部转会任务共享复用，点缩略图选中即挂为"参考图1/2/…"
++   - **AI 生成**：输入名称+外观描述（英文更佳），约 ¥0.8/张，生成后自动入库
++   - **上传图片**：png/jpg/webp
++   - 或勾选「自动匹配」：不选人时 AI 自动从库中挑选/生成欧美主角
++3. **③ 音色参考**：上传目标语言配音样本，**超过 15 秒自动裁剪到 13 秒**（实测 15.05s 会被服务端拒绝，参考音/视频均限 2~15 秒）
++4. **④ 参数**：目标语言（英/日/韩/中）/切片长度/段数上限/视频引擎（17 选 1）/自定义指令（留空则按设定自动组装：画面复刻 + 角色替换为参考图N + 换语言 + 口型匹配）
++5. 全程可视化：步骤条 + 日志 + **分段视频预览** + 成片在线播放/下载；失败段自动重试一次
++
++每镜头参考挂载：视频 1 + 人物图 ≤4 + 音频 1（平台单镜头参考 ≤10 条）。`node gen_batch.js` 可批量扩充人物库。
++
++## 成片工作台（🎬）
++
++剧本四要素输入（场景/人物/动作提示/对白，不要出现"第X镜"等分镜词）、画幅、镜头数上限、**画风选择器（306 个画风全部带预览图，可搜索）**、**资产生图引擎（47 个）与视频引擎（17 个）自由选择**、五阶段步骤条实时进度、失败自动重试 + 断点续跑。顶部有平台「提取资产」故障提示。
++
++## 资产库（🗂）
++
++- **参考素材库**：全局人物参考图管理（生成/上传/删除），转会任务共用
++- **项目资产**：选择平台账号下任意项目/剧集，浏览资产与镜头；**创建资产**（CHARACTER/SCENE/PROP）、**上传形象图**、**重新生成资产图**（可自定义提示词，约 ¥0.8/张）、**改设定**、**多候选选图/选视频**、**改台词**、**单镜重生成**——全部走通用 API 透传（/api/rh/*），服务端持有 Key。资产接口字段已逐一用真实 API 验证。
++
++## 任务记录（📋）
++
++成片任务 + 转会任务统一列表，点击回看进度与成片。
++
++## 平台硬限制备忘（实测）
++
++- 视频/音频参考单个 2~15 秒；图片参考可 URL 直挂（≤100MB 视频）；POST /files 直传 ≤10MB
++- 资产类型必须大写 CHARACTER/SCENE/PROP；图片历史字段 {imageId,url,selected}，上传图自动 selected
++- PATCH /assets/{id} 支持 {name,description}；PATCH /shots/{id} 支持 {description,dialogue,durationSeconds}
++- 素材模式（material:true）生成的视频不写入镜头视频历史，从任务 result.videoUrl 取
++- URL 查询串中文必须 URL 编码（前端 URLSearchParams 已处理）
++- 资产/镜头生图约 ¥0.76/张（NANO_PRO_G2_T2I）
++
++## 配置（config.json）
++
++```json
++{
++  "apiKey": "企业Key（仅服务端持有）",
++  "base": "https://story.runninghub.cn/aivideo/open/v1",
++  "apps": {
++    "assetImage": "NANO_PRO_G2_T2I_OFFICIAL",
++    "shotImage": "NANO_PRO_G2_I2I_OFFICIAL",
++    "video": "SEEDANCE_2_FAST_MULTIMODAL_VIDEO"
++  }
++}
++```
++
++**后续把生视频切换到便宜资源**：改 `apps.video` 为平台应用目录（GET /catalog/apps?capability=VIDEO）里更便宜的应用码即可；前端无需改动。
++
++## 目录结构
++
++```
++rhstory-app/
++├── server.js          # HTTP 服务 + API 路由（端口 3311）
++├── config.json        # Key / 应用码配置
++├── library.json       # 参考素材库（自动生成，22 张人物已入库）
++├── gen_batch.js       # 批量生成库人物脚本
++├── lib/
++│   ├── rh.js          # 开放API客户端（鉴权/轮询/上传）
++│   ├── pipeline.js    # 一键成片状态机
++│   ├── remake.js      # 转会状态机（三类参考+自动裁剪+拼接）
++│   └── library.js     # 参考素材库（自动匹配/AI生成/上传）
++├── public/            # 前端（原生 HTML/JS/CSS）
++└── runs/              # 运行状态快照（remake_* 为转会任务）
++```
++
++## 已知问题（2026-12-05 起观察）
++
++**平台 Open API 的「提取资产」服务故障**（与调用方无关，已排除所有变量）：
++
++- ASSET_EXTRACT / PROJECT_REEXTRACT 任务 RUNNING 数十秒~数分钟后 FAILED，`DRAMA_REQUEST_FAILED 资产提取失败，请稍后重试`
++- PROJECT_IMPORT 等其他 LLM 任务正常，失败任务未扣费
++- **建议向 RunningHub 客服反馈**，附失败任务号：tk_2XH8t0sAOO1、tk_2XH99pdVY2b、tk_2XH9PUuPQzR、tk_2XH86lbpgri、tk_2XH7VSaCLT8
++- 平台恢复后无需改代码：断点续跑即可全链路出片
++
++## 费用提示
++
++- 生图约 ¥0.76/张；大头是镜头生视频（SEEDANCE_2_FAST）；转会全片费用 = 段数 × 单段视频费
++- 正式出片前先用「只转前 N 段」小样确认效果
+-- 
+2.34.1
+

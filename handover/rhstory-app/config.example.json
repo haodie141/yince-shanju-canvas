@@ -1,0 +1,29 @@
+{
+  "apiKey": "<向负责人索取>",
+  "base": "https://story.runninghub.cn/aivideo/open/v1",
+  "apps": {
+    "assetImage": "NANO_PRO_G2_T2I_OFFICIAL",
+    "shotImage": "NANO_PRO_G2_I2I_OFFICIAL",
+    "video": "HAILUO_H3_MULTIMODAL_TO_VIDEO"
+  },
+  "videoProvider": "shanju",
+  "imgProvider": "ark",
+  "ark": {
+    "baseUrl": "https://ark.cn-beijing.volces.com/api/plan/v3",
+    "apiKey": "<火山方舟 ark- key>",
+    "model": "doubao-seedream-5.0-pro",
+    "size": "960x1280"
+  },
+  "shanju": {
+    "baseUrl": "https://api.shanju.media",
+    "apiKey": "<影作 yk_ key>",
+    "username": "",
+    "password": "",
+    "model": "video-fast"
+  },
+  "llm": {
+    "baseUrl": "",
+    "apiKey": "",
+    "model": ""
+  }
+}
